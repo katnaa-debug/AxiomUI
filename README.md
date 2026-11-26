@@ -42,8 +42,8 @@ local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/katna
 
 local Window = Library.CreateWindow({
   Title = "Axiom",                  -- String (Any text for the hub name)
-  Logo = 118685771787843,             -- Number or String (Image ID: as a number or "rbxassetid://..." format)
-  Description = "v1.0.0 Showcase",    -- String (Description text below the sidebar)
+  Logo = "rbxassetid://118685771787843", -- Number or String (Asset/Decal ID like 123456 or Texture ID like "rbxassetid://...")
+  Description = "v1.1.0 Showcase",    -- String (Description text below the sidebar)
   Collapsed = false,                  -- Boolean (true / false) - Whether to start the menu in a compact (collapsed) state
   NotificationPosition = "TopRight",  -- String ("TopRight", "TopLeft", "BottomRight", "BottomLeft") - Corner for notifications
   ConfigFolder = "AXIOM_CFG",       -- String (Name of the workspace folder for saving configs)
@@ -58,35 +58,50 @@ local Window = Library.CreateWindow({
     Card = Color3.fromRGB(34, 32, 48),         -- Card/Panel color
     Element = Color3.fromRGB(24, 23, 35),      -- Element color
     Input = Color3.fromRGB(16, 15, 23),        -- Input/Highlight color
-    Outlines = Color3.fromRGB(50, 48, 68),     -- Outline color borders) 
-    Text = Color3.fromRGB(245, 245, 250), -- Color of the main text 
-    TextMuted = Color3.fromRGB(145, 142, 165), -- Subtext color 
-    BackgroundTrans = 0, -- Background 
-    BgImageTrans = 1, -- Bg Image 
-    CardTrans = 0, -- Cards & Panels 
-    ElementTrans = 0, -- Elements 
-    InputTrans = 0, -- Inputs 
+    Outlines = Color3.fromRGB(50, 48, 68),     -- Outline color borders
+    Text = Color3.fromRGB(245, 245, 250), -- Color of the main text
+    TextMuted = Color3.fromRGB(145, 142, 165), -- Subtext color
+    BackgroundTrans = 0, -- Background
+    BgImageTrans = 1, -- Bg Image
+    CardTrans = 0, -- Cards & Panels
+    ElementTrans = 0, -- Elements
+    InputTrans = 0, -- Inputs
     HUDTransparency = 0.45, -- HUD
-    BackgroundImage = "", -- Bg Image ID (for example "rbxassetid://123456") 
-    TextFont = "Gotham", -- Primary Font (Font from Enum.Font) 
-    SubtextFont = "Gotham", -- Subtext Font (Font from Enum.Font) 
-    MainOutlineEnabled = false, -- Main GUI Outline (true / false) 
-    InternalOutlines = "Off", -- Internal Outlines ("Off", "Only Blocks", "Only Elements", "All") 
-    ElementStyle = 1, -- GUI Style (1, 2, 3, 4) 
-    CloseAnimation = 4, -- Close Animation (1 = Fade Slide Down, 2 = Fade Slide Up, 3 = Zoom Fade, 4 = Slide Right) 
-    TopbarAlign = "Right", -- Topbar Elements Pos ("Right", "Left") 
-    ShowSearchBar = true, -- Show Search Bar (true / false) 
-    ShowProfile = true, -- Show Profile (true / false) 
-    DropShadows = true, -- Drop Shadows (true / false) 
-    CornerRadius = 20, -- Main Corner Radius (0 - 30) 
-    ElementsCornerRadius = 20, -- Elements Corner Radius (0 - 30) 
-    HUDCornerRadius = 10, -- HUD (Watertmark, Keybinds, Notify) (0-30) 
-    SidebarPosition = "Left", -- Sidebar Position ("Left", "Right", "Top", "Bottom") 
-    DetachedSidebar = false, -- Detached Sidebar (true / false) 
-    TogglePosition = "Right", -- Toggle Checkbox Pos ("Right", "Left") 
-  } 
-}) 
+    BackgroundImage = "", -- Bg Image ID (Asset ID or Texture ID, e.g. "rbxassetid://123456")
+    TextFont = "Gotham", -- Primary Font (Font from Enum.Font)
+    SubtextFont = "Gotham", -- Subtext Font (Font from Enum.Font)
+    MainOutlineEnabled = false, -- Main GUI Outline (true / false)
+    DoubleOutline = false, -- Double Outline mode: Outlines + Background border (true / false)
+    InternalOutlines = "Off", -- Internal Outlines ("Off", "Only Blocks", "Only Elements", "All")
+    ElementStyle = 1, -- GUI Style (1, 2, 3, 4)
+    CloseAnimation = 4, -- Close Animation (1 = Fade Slide Down, 2 = Fade Slide Up, 3 = Zoom Fade, 4 = Slide Right)
+    TopbarAlign = "Right", -- Topbar Elements Pos ("Right", "Left")
+    ShowSearchBar = true, -- Show Search Bar (true / false)
+    ShowProfile = true, -- Show Profile (true / false)
+    CornerRadius = 20, -- Main Corner Radius (0 - 30)
+    ElementsCornerRadius = 20, -- Elements Corner Radius (0 - 30)
+    HUDCornerRadius = 10, -- HUD (Watermark, Keybinds, Notify) (0 - 30)
+    SidebarPosition = "Left", -- Sidebar Position ("Left", "Right", "Top", "Bottom")
+    DetachedSidebar = false, -- Detached Sidebar (true / false)
+    TogglePosition = "Right", -- Toggle Checkbox Pos ("Right", "Left")
+  }
+})
+```
 
+### Runtime Window & Theme API
+
+``` lua
+Window:SetOpenKeybind(Enum.KeyCode.Insert)
+local currentKey = Window:GetOpenKeybind()
+
+Window:SetThemeOption("DoubleOutline", true)
+Window:SetTheme({
+    Accent = Color3.fromRGB(255, 95, 110),
+    MainOutlineEnabled = true,
+    DoubleOutline = true,
+    ElementStyle = 2
+})
+Window:SetHUDTransparency(0.25)
 ```
 
 ## Tabs and Blocks
@@ -100,7 +115,7 @@ local Tab = Window:CreateTab({
 local Block = Tab:CreateBlock({
     Name = "Basic Components",
     Side = "Left",
-    Icon = "118685771787843"
+    Icon = "rbxassetid://118685771787843"
 })
 
 local Section = Block:CreateSection("Interactive")
@@ -111,6 +126,8 @@ Tab:SetTitle("Updated Tab")
 Block:SetTitle("Updated Block")
 Section:SetText("Updated Section")
 ```
+
+Detached blocks, their positions, main window size/position, and watermark position are automatically saved and restored by the Config System.
 
 ## Buttons
 
@@ -181,12 +198,13 @@ local ESP = Block:CreateToggle({
     Default = true,
     Color = Color3.fromRGB(110, 100, 255),
     Color2 = Color3.fromRGB(0, 255, 0),
-    Callback = function(state, color)
-        print("ESP:", state, color)
+    Callback = function(state, color, color2)
+        print("ESP:", state, color, color2)
     end
 })
 
 ESP:SetColor(Color3.fromRGB(0, 255, 0))
+ESP:SetColor2(Color3.fromRGB(255, 255, 0))
 ```
 
 ### Toggle + keybind + color
@@ -198,13 +216,14 @@ local Chams = Block:CreateToggle({
     Keybind = Enum.KeyCode.C,
     Color = Color3.fromRGB(255, 100, 100),
     Color2 = Color3.fromRGB(0, 255, 0),
-    Callback = function(state, color, bind)
-        print("Chams:", state, color, bind)
+    Callback = function(state, color, color2, bind)
+        print("Chams:", state, color, color2, bind)
     end
 })
 
 Chams:Set(true)
 Chams:SetColor(Color3.fromRGB(0, 255, 255))
+Chams:SetColor2(Color3.fromRGB(255, 0, 255))
 Chams:SetKeybind(Enum.KeyCode.Z)
 ```
 
@@ -225,7 +244,7 @@ local Picture = Block:CreatePicture({
     Description = "Example image description."
 })
 
-Picture:SetImage("7059346373")
+Picture:SetImage("rbxassetid://7059346373")
 Picture:SetSize(40)
 Picture:SetDescription("Updated description.")
 ```
@@ -246,6 +265,36 @@ local Target = Block:CreateDropdown({
 
 Target:SetOptions({"Chest", "Feet", "Hands"})
 Target:Set("Chest")
+```
+
+### Dropdown with item icons
+
+``` lua
+local Weapon = Block:CreateDropdown({
+    Name = "Weapon",
+    Options = {
+        {Name = "Sword", Icon = "rbxassetid://118685771787843"},
+        {Name = "Bow", Icon = "7059346373"},
+        "Fists"
+    },
+    Default = "Sword",
+    Callback = function(selected)
+        print("Weapon:", selected)
+    end
+})
+
+local Tool = Block:CreateDropdown({
+    Name = "Tool",
+    Options = {"Hammer", "Wrench"},
+    Icons = {
+        Hammer = "rbxassetid://118685771787843",
+        Wrench = 7059346373
+    },
+    Default = "Hammer",
+    Callback = function(selected)
+        print("Tool:", selected)
+    end
+})
 ```
 
 ### Multi selection
@@ -312,6 +361,24 @@ local WalkSpeed = Block:CreateSlider({
 })
 
 WalkSpeed:Set(250)
+```
+
+## Range Slider
+
+``` lua
+local DelayRange = Block:CreateRangeSlider({
+    Name = "Reaction Delay",
+    Min = 0,
+    Max = 10,
+    Step = 0.1,
+    Default = {1.5, 4.0}, -- Also supports {Min = 1.5, Max = 4.0}
+    Callback = function(minVal, maxVal)
+        print("Range:", minVal, "to", maxVal)
+    end
+})
+
+DelayRange:Set(2.0, 6.5)
+local curMin, curMax = DelayRange:Get()
 ```
 
 ## Input
@@ -424,11 +491,11 @@ Combat:CreateDropdown({
 
 Movement:CreateToggle({Name = "Bunny Hop", Default = false})
 
-Movement:CreateSlider({
-    Name = "Speed Boost",
+Movement:CreateRangeSlider({
+    Name = "Speed Range",
     Min = 16,
     Max = 150,
-    Default = 16
+    Default = {16, 65}
 })
 
 Movement:CreateKeybind({
@@ -460,9 +527,9 @@ Chams:CreateToggle({Name = "Wallhack (X-Ray)"})
 World:CreateToggle({Name = "Night Mode"})
 World:CreateColorpicker({Name = "Ambient Color", Default = Color3.fromRGB(100, 100, 255)})
 World:CreateButton({
-    Name = "Remove Shadows",
+    Name = "Trigger Action",
     Callback = function()
-        print("Shadows removed!")
+        print("Action triggered!")
     end
 })
 ```
@@ -489,6 +556,7 @@ UpdateButton:CreateButton({
 
         Chams:Set(true)
         Chams:SetColor(Color3.fromRGB(0, 255, 255))
+        Chams:SetColor2(Color3.fromRGB(255, 0, 255))
         Chams:SetKeybind(Enum.KeyCode.Z)
 
         Label:SetText("TEXT SUCCESSFULLY UPDATED!")
@@ -498,6 +566,7 @@ UpdateButton:CreateButton({
         Target:Set("Chest")
         Hitboxes:Set({"Left Arm", "Right Arm"})
         WalkSpeed:Set(250)
+        DelayRange:Set(1.0, 5.0)
         PlayerName:SetText("Updated Player!")
         Block:SetTitle("UPDATED BLOCK")
         Tab:SetTitle("Updated Tab!")
@@ -525,8 +594,8 @@ Window.Keybinds:SetVisible(false)
 ### UI edit mode
 
 ``` lua
-Window:ToggleEditMode(true)
-Window:ToggleEditMode(false)
+Window.ToggleEditMode(true)
+Window.ToggleEditMode(false)
 ```
 
 ## Complete API Cheat Sheet
@@ -543,6 +612,7 @@ Library
    │  │  ├─ CreateToggle
    │  │  ├─ CreateInput
    │  │  ├─ CreateSlider
+   │  │  ├─ CreateRangeSlider
    │  │  ├─ CreateDropdown
    │  │  ├─ CreateColorpicker
    │  │  ├─ CreateKeybind
@@ -550,6 +620,11 @@ Library
    │  │  └─ CreateObject
    │  └─ SetTitle
    ├─ Notify
+   ├─ SetOpenKeybind
+   ├─ GetOpenKeybind
+   ├─ SetThemeOption
+   ├─ SetTheme
+   ├─ SetHUDTransparency
    ├─ ToggleEditMode
    ├─ Watermark
    │  ├─ SetVisible
@@ -565,9 +640,10 @@ Section       → SetText
 Label         → SetText
 Button        → SetText, SetCallback
 ButtonKeybind → SetText, SetCallback, SetKeybind
-Toggle        → Set, SetColor, SetKeybind
+Toggle        → Set, SetColor, SetColor2, SetKeybind
 Input         → SetText
 Slider        → Set
+RangeSlider   → Set, Get
 Dropdown      → SetOptions, Set
 Colorpicker   → SetColor
 Keybind       → SetKeybind
