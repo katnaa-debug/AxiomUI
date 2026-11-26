@@ -1457,7 +1457,8 @@ local function createEditModeSystem(ctx)
 
 	local editBackdrop = Instance.new("Frame")
 	editBackdrop.Name = "EditModeBackdrop"
-	editBackdrop.Size = UDim2.fromScale(1, 1)
+	editBackdrop.Position = UDim2.new(0, -20, 0, -100)
+	editBackdrop.Size = UDim2.new(1, 40, 1, 200)
 	editBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	editBackdrop.BackgroundTransparency = 1
 	editBackdrop.BorderSizePixel = 0
@@ -1474,8 +1475,9 @@ local function createEditModeSystem(ctx)
 
 	local editorPanel = Instance.new("Frame")
 	editorPanel.Name = "ThemeEditorPanel"
-	editorPanel.Size = UDim2.new(0, 560, 0, 480)
-	editorPanel.Position = UDim2.new(0, 20, 0.5, -240)
+	editorPanel.AnchorPoint = Vector2.new(0, 0.5)
+	editorPanel.Size = UDim2.new(0, 560, 0, 520)
+	editorPanel.Position = UDim2.new(0, 20, 0.5, 0)
 	editorPanel.BorderSizePixel = 0
 	editorPanel.Visible = false
 	editorPanel.Active = true
@@ -1555,12 +1557,12 @@ local function createEditModeSystem(ctx)
 	actLayout.Padding = UDim.new(0, 6)
 	actLayout.Parent = headerActions
 
-	local dockMode = "Auto"
+	local dockMode = "Left"
 	local snapBtn = Instance.new("TextButton")
 	snapBtn.Size = UDim2.new(0, 96, 0, 26)
 	snapBtn.AutoButtonColor = false
 	snapBtn.TextSize = 11
-	snapBtn.Text = "Snap: Near GUI"
+	snapBtn.Text = "Snap: Left"
 	snapBtn.Parent = headerActions
 	ctx.ApplyTheme(snapBtn, "Card", "BackgroundColor3")
 	ctx.ApplyTheme(snapBtn, "CardTrans", "BackgroundTransparency")
@@ -1638,29 +1640,16 @@ local function createEditModeSystem(ctx)
 	trLayout.Padding = UDim.new(0, 12)
 	trLayout.Parent = themeRight
 
-	local function positionNearGUI(animate)
+	local function snapEditorLeft(animate)
 		local sw = ctx.screenGui.AbsoluteSize.X
 		local sh = ctx.screenGui.AbsoluteSize.Y
-		if sw <= 0 or sh <= 0 then return end
-
 		local scale = isMobile and 0.65 or 1
-		local wPos = ctx.wrapper.AbsolutePosition
-		local wSize = ctx.wrapper.AbsoluteSize
-		local panelW = math.min(560 * scale, sw - 24)
-		local panelH = math.clamp(wSize.Y, 340 * scale, sh - 32)
-		editorPanel.Size = UDim2.new(0, panelW / scale, 0, panelH / scale)
-
-		local targetX
-		local gap = 14
-		if (wPos.X + wSize.X + gap + panelW) <= (sw - 10) then
-			targetX = wPos.X + wSize.X + gap
-		elseif (wPos.X - gap - panelW) >= 10 then
-			targetX = wPos.X - gap - panelW
-		else
-			targetX = math.clamp(wPos.X + wSize.X - panelW, 10, math.max(10, sw - panelW - 10))
+		if sw > 0 and sh > 0 then
+			local panelW = math.min(560, (sw - 40) / scale)
+			local panelH = math.clamp((sh - 60) / scale, 340, 560)
+			editorPanel.Size = UDim2.new(0, panelW, 0, panelH)
 		end
-		local targetY = math.clamp(wPos.Y, 12, math.max(12, sh - panelH - 12))
-		local dest = UDim2.new(0, targetX, 0, targetY)
+		local dest = UDim2.new(0, 20, 0.5, 0)
 		if animate then
 			TS:Create(editorPanel, T_MED, { Position = dest }):Play()
 		else
@@ -1675,9 +1664,9 @@ local function createEditModeSystem(ctx)
 		ctx.TweenTheme(snapBtn, "Card", "BackgroundColor3", T_FAST)
 	end))
 	ctx.TrackConnection(snapBtn.MouseButton1Click:Connect(function()
-		dockMode = "Auto"
-		snapBtn.Text = "Snap: Near GUI"
-		positionNearGUI(true)
+		dockMode = "Left"
+		snapBtn.Text = "Snap: Left"
+		snapEditorLeft(true)
 	end))
 
 	ctx.TrackConnection(closeEditBtn.MouseEnter:Connect(function()
@@ -1744,11 +1733,11 @@ local function createEditModeSystem(ctx)
 			TS:Create(editBackdrop, T_EDIT, { BackgroundTransparency = 0.45 }):Play()
 			TS:Create(editBlur, T_EDIT, { Size = 14 }):Play()
 
-			if dockMode == "Auto" then
-				positionNearGUI(false)
+			if dockMode == "Left" then
+				snapEditorLeft(false)
 			end
 			local targetPos = editorPanel.Position
-			editorPanel.Position = UDim2.new(targetPos.X.Scale, targetPos.X.Offset, targetPos.Y.Scale, targetPos.Y.Offset + 14)
+			editorPanel.Position = UDim2.new(targetPos.X.Scale, targetPos.X.Offset - 16, targetPos.Y.Scale, targetPos.Y.Offset)
 			editorPanel.Visible = true
 			TS:Create(editorPanel, T_EDIT, { Position = targetPos }):Play()
 		else
@@ -1776,11 +1765,6 @@ local function createEditModeSystem(ctx)
 	ctx.ThemeEditorLeft = themeLeft
 	ctx.ThemeEditorRight = themeRight
 	ctx.EditorPanelStroke = panelStroke
-	ctx.PositionEditorNearGUI = function()
-		if ctx.Window.IsEditMode and dockMode == "Auto" then
-			positionNearGUI(false)
-		end
-	end
 end
 
 local function attachColorPicker(ctx, previewBox, initialColor, callback)
@@ -2136,6 +2120,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 
 	local selectedItems = isMulti and {} or nil
 	local selectedItem = nil
+	local customWidthRatio = nil
 
 	local container = createElementBase(ctx, reg.Container, 38)
 
@@ -2150,9 +2135,10 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	label.Position = UDim2.new(0, 15, 0, 0)
 	label.BackgroundTransparency = 1
 	label.TextSize = 13
-	label.TextTruncate = Enum.TextTruncate.AtEnd
+	label.TextTruncate = Enum.TextTruncate.None
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = dropName
+	label.ZIndex = 2
 	label.Parent = topBar
 	ctx.ApplyTheme(label, "Text", "TextColor3")
 	ctx.ApplyTheme(label, "TextFont", "Font")
@@ -2162,6 +2148,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	selectedBox.AnchorPoint = Vector2.new(1, 0.5)
 	selectedBox.Position = UDim2.new(1, -7, 0.5, 0)
 	selectedBox.BorderSizePixel = 0
+	selectedBox.ZIndex = 4
 	selectedBox.Parent = topBar
 	ctx.ApplyTheme(selectedBox, "Input", "BackgroundColor3")
 	ctx.ApplyTheme(selectedBox, "InputTrans", "BackgroundTransparency")
@@ -2171,6 +2158,35 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	ctx.RegisterCorner(sbCorner, "Element")
 	local selectedBoxStroke = ctx.AttachStroke(selectedBox, "Element", "Element")
 
+	local resizeHandle = Instance.new("TextButton")
+	resizeHandle.Name = "ResizeHandle"
+	resizeHandle.Size = UDim2.new(0, 16, 1, 0)
+	resizeHandle.Position = UDim2.new(0, 0, 0, 0)
+	resizeHandle.BackgroundTransparency = 1
+	resizeHandle.Text = ""
+	resizeHandle.AutoButtonColor = false
+	resizeHandle.Active = true
+	resizeHandle.ZIndex = 6
+	resizeHandle.Parent = selectedBox
+
+	local rArrowTop = Instance.new("Frame")
+	rArrowTop.Size = UDim2.new(0, 5, 0, 1)
+	rArrowTop.Position = UDim2.new(0.5, 0, 0.5, -2)
+	rArrowTop.AnchorPoint = Vector2.new(0.5, 0.5)
+	rArrowTop.Rotation = -45
+	rArrowTop.BorderSizePixel = 0
+	rArrowTop.Parent = resizeHandle
+	ctx.ApplyTheme(rArrowTop, "TextMuted", "BackgroundColor3")
+
+	local rArrowBot = Instance.new("Frame")
+	rArrowBot.Size = UDim2.new(0, 5, 0, 1)
+	rArrowBot.Position = UDim2.new(0.5, 0, 0.5, 2)
+	rArrowBot.AnchorPoint = Vector2.new(0.5, 0.5)
+	rArrowBot.Rotation = 45
+	rArrowBot.BorderSizePixel = 0
+	rArrowBot.Parent = resizeHandle
+	ctx.ApplyTheme(rArrowBot, "TextMuted", "BackgroundColor3")
+
 	local arrow = Instance.new("ImageLabel")
 	arrow.Size = UDim2.new(0, 14, 0, 14)
 	arrow.AnchorPoint = Vector2.new(1, 0.5)
@@ -2178,29 +2194,29 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	arrow.BackgroundTransparency = 1
 	arrow.Image = "rbxassetid://10709790948"
 	arrow.Rotation = 180
-	arrow.ZIndex = 3
+	arrow.ZIndex = 5
 	arrow.Parent = selectedBox
 	ctx.ApplyTheme(arrow, "TextMuted", "ImageColor3")
 
 	local selectedIcon = Instance.new("ImageLabel")
 	selectedIcon.Size = UDim2.new(0, 16, 0, 16)
 	selectedIcon.AnchorPoint = Vector2.new(0, 0.5)
-	selectedIcon.Position = UDim2.new(0, 7, 0.5, 0)
+	selectedIcon.Position = UDim2.new(0, 18, 0.5, 0)
 	selectedIcon.BackgroundTransparency = 1
 	selectedIcon.ScaleType = Enum.ScaleType.Fit
 	selectedIcon.Visible = false
-	selectedIcon.ZIndex = 2
+	selectedIcon.ZIndex = 5
 	selectedIcon.Parent = selectedBox
 
 	local selectedText = Instance.new("TextLabel")
-	selectedText.Size = UDim2.new(1, -26, 1, 0)
-	selectedText.Position = UDim2.new(0, 6, 0, 0)
+	selectedText.Size = UDim2.new(1, -36, 1, 0)
+	selectedText.Position = UDim2.new(0, 16, 0, 0)
 	selectedText.BackgroundTransparency = 1
 	selectedText.TextSize = 12
 	selectedText.Text = "Select..."
 	selectedText.TextXAlignment = Enum.TextXAlignment.Center
 	selectedText.TextTruncate = Enum.TextTruncate.AtEnd
-	selectedText.ZIndex = 2
+	selectedText.ZIndex = 5
 	selectedText.Parent = selectedBox
 	ctx.ApplyTheme(selectedText, "Text", "TextColor3")
 	ctx.ApplyTheme(selectedText, "TextFont", "Font")
@@ -2275,8 +2291,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		if ic and ic ~= "" then
 			selectedIcon.Image = ic
 			selectedIcon.Visible = true
-			selectedText.Position = UDim2.new(0, 26, 0, 0)
-			selectedText.Size = UDim2.new(1, -48, 1, 0)
+			selectedText.Position = UDim2.new(0, 38, 0, 0)
+			selectedText.Size = UDim2.new(1, -58, 1, 0)
 			selectedText.TextXAlignment = Enum.TextXAlignment.Left
 
 			headerIcon.Image = ic
@@ -2286,8 +2302,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 			headerText.TextXAlignment = Enum.TextXAlignment.Left
 		else
 			selectedIcon.Visible = false
-			selectedText.Position = UDim2.new(0, 6, 0, 0)
-			selectedText.Size = UDim2.new(1, -26, 1, 0)
+			selectedText.Position = UDim2.new(0, 16, 0, 0)
+			selectedText.Size = UDim2.new(1, -36, 1, 0)
 			selectedText.TextXAlignment = Enum.TextXAlignment.Center
 
 			headerIcon.Visible = false
@@ -2355,7 +2371,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	local searchInputBar, sf
 	if isSearch then
 		sf = Instance.new("Frame")
-		sf.Size = UDim2.new(1, -16, 0, 24)
+		sf.Size = UDim2.new(1, -12, 0, 24)
 		sf.AnchorPoint = Vector2.new(0.5, 1)
 		sf.BorderSizePixel = 0
 		sf.ZIndex = 100001
@@ -2367,8 +2383,9 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		ctx.AttachStroke(sf, "Element", "Element")
 
 		searchInputBar = Instance.new("TextBox")
-		searchInputBar.Size = UDim2.new(1, -10, 1, 0)
-		searchInputBar.Position = UDim2.new(0, 5, 0, 0)
+		searchInputBar.Size = UDim2.new(1, -12, 1, 0)
+		searchInputBar.Position = UDim2.new(0, 6, 0, 0)
+		searchInputBar.ClipsDescendants = true
 		searchInputBar.BackgroundTransparency = 1
 		searchInputBar.TextSize = 12
 		searchInputBar.PlaceholderText = "Search..."
@@ -2503,27 +2520,119 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	end
 	buildOptions(rawOptions)
 
-	local function updateStyle(style)
-		if style == 1 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.52, -15, 1, 0), UDim2.new(0, 15, 0, 0), 13
-			selectedBox.Size, selectedBox.AnchorPoint, selectedBox.Position = UDim2.new(0.44, 0, 0, 28), Vector2.new(1, 0.5), UDim2.new(1, -7, 0.5, 0)
-		elseif style == 2 then
-			container.Size = UDim2.new(1, 0, 0, 56)
-			label.Size, label.Position, label.TextSize = UDim2.new(1, -24, 0, 16), UDim2.new(0, 12, 0, 6), 13
-			selectedBox.Size, selectedBox.AnchorPoint, selectedBox.Position = UDim2.new(1, -16, 0, 26), Vector2.new(0, 0), UDim2.new(0, 8, 0, 22)
-		elseif style == 3 then
-			container.Size = UDim2.new(1, 0, 0, 30)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.52, -15, 1, 0), UDim2.new(0, 15, 0, 0), 12
-			selectedBox.Size, selectedBox.AnchorPoint, selectedBox.Position = UDim2.new(0.44, 0, 0, 22), Vector2.new(1, 0.5), UDim2.new(1, -5, 0.5, 0)
-		elseif style == 4 then
-			container.Size = UDim2.new(1, 0, 0, 46)
-			label.Size, label.Position, label.TextSize = UDim2.new(1, -24, 0, 14), UDim2.new(0, 12, 0, 4), 12
-			selectedBox.Size, selectedBox.AnchorPoint, selectedBox.Position = UDim2.new(1, -12, 0, 22), Vector2.new(0, 0), UDim2.new(0, 6, 0, 18)
+	local function getStyleMetrics(style)
+		if style == 2 then return 56, 13, 26, 8, false, 22, 6, 16
+		elseif style == 3 then return 30, 12, 22, 5, true, 0, 0, 0
+		elseif style == 4 then return 46, 12, 22, 6, false, 18, 4, 14
+		else return 38, 13, 28, 7, true, 0, 0, 0 end
+	end
+
+	local function applyDropdownLayout()
+		local style = ctx.THEME.ElementStyle
+		local elH, lblTxtSize, boxH, edge, isInline, boxY, lblY, lblH = getStyleMetrics(style)
+		container.Size = UDim2.new(1, 0, 0, elH)
+		label.TextSize = lblTxtSize
+
+		local uiScaleVal = isMobile and 0.65 or 1
+		local containerW = container.AbsoluteSize.X / uiScaleVal
+		local font = Enum.Font[ctx.THEME.TextFont] or Enum.Font.Gotham
+
+		if containerW <= 12 then
+			if isInline then
+				selectedBox.AnchorPoint, selectedBox.Position = Vector2.new(1, 0.5), UDim2.new(1, -edge, 0.5, 0)
+				selectedBox.Size = customWidthRatio and UDim2.new(customWidthRatio, -(edge * 2), 0, boxH) or UDim2.new(0.44, 0, 0, boxH)
+				label.Position, label.Size = UDim2.new(0, 15, 0, 0), UDim2.new(0.52, -15, 1, 0)
+				label.Visible = true
+				label.Text = dropName
+			else
+				selectedBox.AnchorPoint, selectedBox.Position = Vector2.new(1, 0), UDim2.new(1, -edge, 0, boxY)
+				selectedBox.Size = customWidthRatio and UDim2.new(customWidthRatio, -(edge * 2), 0, boxH) or UDim2.new(1, -(edge * 2), 0, boxH)
+				label.Position, label.Size = UDim2.new(0, 12, 0, lblY), UDim2.new(1, -24, 0, lblH)
+				label.Visible = true
+				label.Text = dropName
+			end
+			return
+		end
+
+		local maxW = math.max(76, containerW - (edge * 2))
+		local minW = math.min(maxW, 68)
+		local boxW
+		if customWidthRatio then
+			boxW = math.clamp(math.round(maxW * customWidthRatio), minW, maxW)
+		else
+			boxW = isInline and math.clamp(math.round(containerW * 0.44), minW, maxW) or maxW
+		end
+
+		if isInline then
+			selectedBox.AnchorPoint = Vector2.new(1, 0.5)
+			selectedBox.Position = UDim2.new(1, -edge, 0.5, 0)
+			selectedBox.Size = UDim2.new(0, boxW, 0, boxH)
+
+			local availLabelW = (containerW - edge - boxW) - 15 - 8
+			if availLabelW < 18 then
+				label.Visible = false
+			else
+				label.Visible = true
+				label.Position = UDim2.new(0, 15, 0, 0)
+				label.Size = UDim2.new(0, availLabelW, 1, 0)
+				label.Text = truncateTwoDots(dropName, font, lblTxtSize, availLabelW)
+			end
+		else
+			selectedBox.AnchorPoint = Vector2.new(1, 0)
+			selectedBox.Position = UDim2.new(1, -edge, 0, boxY)
+			selectedBox.Size = UDim2.new(0, boxW, 0, boxH)
+
+			local availTopW = math.max(0, containerW - 24)
+			label.Visible = true
+			label.Position = UDim2.new(0, 12, 0, lblY)
+			label.Size = UDim2.new(0, availTopW, 0, lblH)
+			label.Text = truncateTwoDots(dropName, font, lblTxtSize, availTopW)
 		end
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
+
+	table.insert(ctx.Window._styleCallbacks, function() applyDropdownLayout() end)
+	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyDropdownLayout))
+	ctx.TrackConnection(label:GetPropertyChangedSignal("Font"):Connect(applyDropdownLayout))
+	applyDropdownLayout()
+
+	local resizingDrop = false
+	ctx.TrackConnection(resizeHandle.MouseEnter:Connect(function()
+		ctx.TweenTheme(rArrowTop, "Accent", "BackgroundColor3", T_FAST)
+		ctx.TweenTheme(rArrowBot, "Accent", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(resizeHandle.MouseLeave:Connect(function()
+		if not resizingDrop then
+			ctx.TweenTheme(rArrowTop, "TextMuted", "BackgroundColor3", T_FAST)
+			ctx.TweenTheme(rArrowBot, "TextMuted", "BackgroundColor3", T_FAST)
+		end
+	end))
+	ctx.TrackConnection(resizeHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if ctx.Window.ActivePopup == dropPopup then ctx.Window.ClosePopup() end
+			resizingDrop = true
+			ctx.TweenTheme(rArrowTop, "Accent", "BackgroundColor3", T_FAST)
+			ctx.TweenTheme(rArrowBot, "Accent", "BackgroundColor3", T_FAST)
+
+			local uiScaleVal = isMobile and 0.65 or 1
+			local startMouseX = input.Position.X
+			local startW = selectedBox.AbsoluteSize.X / uiScaleVal
+			local _, _, _, edge = getStyleMetrics(ctx.THEME.ElementStyle)
+			local containerW = container.AbsoluteSize.X / uiScaleVal
+			local maxW = math.max(76, containerW - (edge * 2))
+			local minW = math.min(maxW, 68)
+
+			ctx.StartDrag(input.UserInputType, function(moveInput)
+				local delta = (startMouseX - moveInput.Position.X) / uiScaleVal
+				local newW = math.clamp(startW + delta, minW, maxW)
+				customWidthRatio = math.clamp(newW / maxW, minW / maxW, 1)
+				applyDropdownLayout()
+			end, function()
+				resizingDrop = false
+				ctx.TweenTheme(rArrowTop, "TextMuted", "BackgroundColor3", T_FAST)
+				ctx.TweenTheme(rArrowBot, "TextMuted", "BackgroundColor3", T_FAST)
+			end)
+		end
+	end))
 
 	ctx.TrackConnection(headerBtn.MouseButton1Click:Connect(function()
 		ctx.Window.ClosePopup()
@@ -2557,6 +2666,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		selectedText.Visible = false
 		selectedIcon.Visible = false
 		arrow.Visible = false
+		resizeHandle.Visible = false
 		selectedBoxStroke.Enabled = false
 
 		headerBtn.Size = UDim2.new(1, 0, 0, boxH)
@@ -2598,6 +2708,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 					selectedIcon.Visible = true
 				end
 				arrow.Visible = true
+				resizeHandle.Visible = true
 				selectedBoxStroke.Enabled = (ctx.THEME.InternalOutlines == "Only Elements" or ctx.THEME.InternalOutlines == "All")
 				if not Window.ActivePopup then Window.Overlay.Visible = false end
 			end)
@@ -2657,10 +2768,20 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end
 	end
 	function api:Save()
-		return { Selected = isMulti and selectedItems or selectedItem }
+		return {
+			Selected = isMulti and selectedItems or selectedItem,
+			Width = customWidthRatio
+		}
 	end
 	function api:Load(val)
-		if val and val.Selected ~= nil then api:Set(val.Selected) end
+		if type(val) ~= "table" then return end
+		if val.Selected ~= nil then api:Set(val.Selected) end
+		if type(val.Width) == "number" then
+			customWidthRatio = math.clamp(val.Width, 0.15, 1)
+		else
+			customWidthRatio = nil
+		end
+		applyDropdownLayout()
 	end
 	reg.RegisterAPI("Dropdown", dropName, api)
 	return api
