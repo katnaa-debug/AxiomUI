@@ -314,7 +314,7 @@ local function createThemeSystem(ctx)
 			map = {}
 			activeTweens[obj] = map
 		end
-		for prop, targetVal in pairs(props) do
+		for prop in pairs(props) do
 			local oldTween = map[prop]
 			if oldTween then
 				oldTween:Cancel()
@@ -440,6 +440,10 @@ local function createThemeSystem(ctx)
 		end
 	end
 
+	local function isDoubleItemActive(item)
+		return (THEME.DoubleOutline == true) and item.primary.Enabled and ((not item.condition) or item.condition())
+	end
+
 	local function buildDoubleOutlineEntry(item)
 		if item.built then return end
 		if not item.host or not item.host.Parent or not item.primary or not item.primary.Parent then return end
@@ -472,7 +476,7 @@ local function createThemeSystem(ctx)
 		ds.Name = "DoubleOutlineStroke"
 		ds.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		ds.Thickness = 1
-		ds.Enabled = (THEME.DoubleOutline == true) and item.primary.Enabled
+		ds.Enabled = isDoubleItemActive(item)
 		ds.Parent = df
 		ctx.ApplyTheme(ds, "Background", "Color")
 
@@ -481,18 +485,29 @@ local function createThemeSystem(ctx)
 
 		ctx.TrackConnection(item.primary:GetPropertyChangedSignal("Enabled"):Connect(function()
 			if ds and ds.Parent then
-				ds.Enabled = (THEME.DoubleOutline == true) and item.primary.Enabled
+				ds.Enabled = isDoubleItemActive(item)
 			end
 		end))
 	end
 
-	function ctx.AttachDoubleOutline(host, primaryStroke, cornerKind, fixedRadius, containerOverride)
+	function ctx.SyncDoubleOutline(item)
+		if not item then return end
+		if not item.host or not item.host.Parent or not item.primary or not item.primary.Parent then return end
+		if THEME.DoubleOutline and not item.built then
+			buildDoubleOutlineEntry(item)
+		elseif item.stroke and item.stroke.Parent then
+			item.stroke.Enabled = isDoubleItemActive(item)
+		end
+	end
+
+	function ctx.AttachDoubleOutline(host, primaryStroke, cornerKind, fixedRadius, containerOverride, conditionFn)
 		local item = {
 			host = host,
 			primary = primaryStroke,
 			cornerKind = cornerKind,
 			fixedRadius = fixedRadius,
 			containerOverride = containerOverride,
+			condition = conditionFn,
 			built = false,
 			frame = nil,
 			stroke = nil
@@ -511,16 +526,12 @@ local function createThemeSystem(ctx)
 			if not item.host or not item.host.Parent or not item.primary or not item.primary.Parent then
 				table.remove(doubleOutlines, i)
 			else
-				if THEME.DoubleOutline and not item.built then
-					buildDoubleOutlineEntry(item)
-				elseif item.stroke and item.stroke.Parent then
-					item.stroke.Enabled = THEME.DoubleOutline and item.primary.Enabled
-				end
+				ctx.SyncDoubleOutline(item)
 			end
 		end
 	end
 
-	function ctx.AttachStroke(obj, kind, cornerKind)
+	function ctx.AttachStroke(obj, kind, cornerKind, withDouble, doubleCond)
 		local s = Instance.new("UIStroke")
 		s.Name = obj.Name .. "Stroke"
 		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -539,8 +550,11 @@ local function createThemeSystem(ctx)
 		end
 		s.Parent = obj
 		ctx.ApplyTheme(s, "Outlines", "Color")
-		ctx.AttachDoubleOutline(obj, s, cornerKind or "Element")
-		return s
+		local doubleItem = nil
+		if withDouble == true or kind == "MainOutline" then
+			_, _, doubleItem = ctx.AttachDoubleOutline(obj, s, cornerKind or "Element", nil, nil, doubleCond)
+		end
+		return s, doubleItem
 	end
 
 	function ctx.UpdateInternalOutlines(opt)
@@ -832,7 +846,7 @@ local function createNotificationSystem(ctx, notifPosition)
 		corner.Parent = notif
 		ctx.RegisterCorner(corner, "HUD")
 
-		local stroke = ctx.AttachStroke(notif, "MainOutline", "HUD")
+		local stroke, doubleItem = ctx.AttachStroke(notif, "MainOutline", "HUD")
 
 		local notifInner = Instance.new("Frame")
 		notifInner.Size = UDim2.new(1, 0, 0, 0)
@@ -989,24 +1003,24 @@ local function createNotificationSystem(ctx, notifPosition)
 		task.defer(syncNotifH)
 
 		local closed = false
-		local doubleFrame = notif:FindFirstChild("DoubleOutlineFrame")
-		local doubleStroke = doubleFrame and doubleFrame:FindFirstChild("DoubleOutlineStroke")
 
 		local function closeNotification()
 			if closed then return end
 			closed = true
+			local ds = doubleItem and doubleItem.stroke
 			local fadeOut = TS:Create(notif, TweenInfo.new(0.35, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
 				BackgroundTransparency = 1,
 				Position = isLeft and UDim2.new(0, -350, 0, 0) or UDim2.new(0, 350, 0, 0)
 			})
 			TS:Create(stroke, T_MED, { Transparency = 1 }):Play()
-			if doubleStroke then TS:Create(doubleStroke, T_MED, { Transparency = 1 }):Play() end
+			if ds then TS:Create(ds, T_MED, { Transparency = 1 }):Play() end
 			fadeOut:Play()
 			fadeOut.Completed:Once(function()
 				notifWrapper:Destroy()
 			end)
 		end
 
+		local doubleStroke = doubleItem and doubleItem.stroke
 		notif.Position = isLeft and UDim2.new(0, -350, 0, 0) or UDim2.new(0, 350, 0, 0)
 		notif.BackgroundTransparency = 1
 		stroke.Transparency = 1
@@ -1910,7 +1924,6 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback)
 	local holderCorner = Instance.new("UICorner")
 	holderCorner.Parent = popupHolder
 	ctx.RegisterCorner(holderCorner, "Element")
-	local _, _, doubleItem = ctx.AttachDoubleOutline(popupHolder, popupStroke, "Element")
 
 	local popupPadding = Instance.new("UIPadding")
 	popupPadding.PaddingTop, popupPadding.PaddingBottom = UDim.new(0, 10), UDim.new(0, 10)
@@ -2106,7 +2119,6 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback)
 		Window.ClosePopup()
 		popupToken = popupToken + 1
 
-		local doubleStroke = doubleItem and doubleItem.stroke
 		popupStroke.Enabled = (ctx.THEME.InternalOutlines == "Only Elements" or ctx.THEME.InternalOutlines == "All")
 		local absX = previewBox.AbsolutePosition.X - Window.Overlay.AbsolutePosition.X + previewBox.AbsoluteSize.X + 10
 		local absY = previewBox.AbsolutePosition.Y - Window.Overlay.AbsolutePosition.Y
@@ -2115,7 +2127,6 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback)
 		popupHolder.Size = UDim2.new(0, 162, 0, 220)
 		popup.BackgroundTransparency = 1
 		popupStroke.Transparency = 1
-		if doubleStroke then doubleStroke.Transparency = 1 end
 		popupHolder.Visible = true
 
 		Window.Overlay.Visible = true
@@ -2123,11 +2134,9 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback)
 		Window.ActivePopupClose = function()
 			popupToken = popupToken + 1
 			local token = popupToken
-			local ds = doubleItem and doubleItem.stroke
 			local sizeT = ctx.PlayTween(popupHolder, T_FAST, { Size = UDim2.new(0, 162, 0, 220) })
 			ctx.PlayTween(popup, T_FAST, { BackgroundTransparency = 1 })
 			ctx.PlayTween(popupStroke, T_FAST, { Transparency = 1 })
-			if ds then ctx.PlayTween(ds, T_FAST, { Transparency = 1 }) end
 			sizeT.Completed:Once(function()
 				if token == popupToken then
 					popupHolder.Visible = false
@@ -2139,7 +2148,6 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback)
 		ctx.PlayTween(popupHolder, T_BACK, { Size = UDim2.new(0, 180, 0, 244) })
 		ctx.PlayTween(popup, T_MED, { BackgroundTransparency = ctx.THEME.BackgroundTrans })
 		ctx.PlayTween(popupStroke, T_MED, { Transparency = 0 })
-		if doubleStroke then ctx.PlayTween(doubleStroke, T_MED, { Transparency = 0 }) end
 	end))
 
 	local function moveSV(input)
@@ -5602,7 +5610,7 @@ function Library.CreateWindow(arg1, arg2)
 	mainDoubleHolder.BackgroundTransparency = 1
 	mainDoubleHolder.ZIndex = 2
 	mainDoubleHolder.Parent = contentWrapper
-	local _, _, mainDoubleItem = ctx.AttachDoubleOutline(main, mainOutlineStroke, "Main", nil, mainDoubleHolder)
+	ctx.AttachDoubleOutline(main, mainOutlineStroke, "Main", nil, mainDoubleHolder)
 
 	local bgImage = Instance.new("ImageLabel")
 	bgImage.Size = UDim2.fromScale(1, 1)
@@ -5811,7 +5819,7 @@ function Library.CreateWindow(arg1, arg2)
 	sidebarOutlineStroke.Thickness = 1
 	sidebarOutlineStroke.Parent = sidebar
 	ctx.ApplyTheme(sidebarOutlineStroke, "Outlines", "Color")
-	local _, _, sbDoubleItem = ctx.AttachDoubleOutline(sidebar, sidebarOutlineStroke, "Main")
+	ctx.AttachDoubleOutline(sidebar, sidebarOutlineStroke, "Main")
 
 	local sidebarVisuals = Instance.new("Frame")
 	sidebarVisuals.Name = "SidebarVisuals"
@@ -6796,7 +6804,7 @@ function Library.CreateWindow(arg1, arg2)
 		local mtC = Instance.new("UICorner")
 		mtC.CornerRadius = UDim.new(0, 10)
 		mtC.Parent = mtBtn
-		ctx.AttachStroke(mtBtn, "Always", "HUD")
+		ctx.AttachStroke(mtBtn, "Always", "HUD", true)
 
 		local mtMoved = false
 		ctx.TrackConnection(mtBtn.InputBegan:Connect(function(input)
@@ -7064,6 +7072,8 @@ function Library.CreateWindow(arg1, arg2)
 			dummyReturnBtn.Parent = dummyCard
 			ctx.ApplyTheme(dummyReturnBtn, "TextMuted", "ImageColor3")
 
+			local isDetached = false
+
 			local blockContainer = Instance.new("Frame")
 			blockContainer.Name = bName .. "_Block"
 			blockContainer.Size = UDim2.new(1, 0, 0, 40)
@@ -7075,7 +7085,9 @@ function Library.CreateWindow(arg1, arg2)
 			local bcC = Instance.new("UICorner")
 			bcC.Parent = blockContainer
 			ctx.RegisterCorner(bcC, "Element")
-			local blockStroke = ctx.AttachStroke(blockContainer, "Block", "Element")
+			local blockStroke, blockDoubleItem = ctx.AttachStroke(blockContainer, "Block", "Element", true, function()
+				return isDetached
+			end)
 
 			local blockInner = Instance.new("Frame")
 			blockInner.Name = "BlockInner"
@@ -7104,8 +7116,6 @@ function Library.CreateWindow(arg1, arg2)
 			detachBtn.Rotation = -90
 			ctx.ApplyTheme(detachBtn, "Text", "ImageColor3")
 
-			local isDetached = false
-
 			local function syncBlockSize()
 				if ctx.IsZooming or not blockInner.Parent then return end
 				local activeScale = isDetached and 1 or uiScaleValue
@@ -7125,6 +7135,7 @@ function Library.CreateWindow(arg1, arg2)
 				else
 					blockStroke.Enabled = (THEME.InternalOutlines == "Only Blocks" or THEME.InternalOutlines == "All")
 				end
+				ctx.SyncDoubleOutline(blockDoubleItem)
 			end
 
 			local function setDetachedState(targetState, customPos)
@@ -7154,7 +7165,7 @@ function Library.CreateWindow(arg1, arg2)
 					ctx.TweenTheme(detachBtn, "TextMuted", "ImageColor3", T_FAST)
 					ctx.PlayTween(detachBtn, T_FAST, { Rotation = 90 })
 				else
-					blockContainer.Size = UDim2.new(1, 0, 0, math.max(40, math.round(blockInner.AbsoluteSize.Y)))
+					blockContainer.Size = UDim2.new(1, 0, 0, math.max(40, math.round(blockInner.AbsoluteSize.Y / uiScaleValue)))
 					blockContainer.Position = UDim2.new(0, 0, 0, 0)
 					blockContainer.Parent = blockAnchor
 					ctx.ApplyTheme(blockContainer, "Card", "BackgroundColor3")
