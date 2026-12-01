@@ -43,7 +43,7 @@ local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/katna
 local Window = Library.CreateWindow({
   Title = "Axiom",                  -- String (Any text for the hub name)
   Logo = "rbxassetid://118685771787843", -- Number or String (Asset/Decal ID like 123456 or Texture ID like "rbxassetid://...")
-  Description = "v1.1.0 Showcase",    -- String (Description text below the sidebar)
+  Description = "v1.2.0 Showcase",    -- String (Description text below the sidebar)
   Collapsed = false,                  -- Boolean (true / false) - Whether to start the menu in a compact (collapsed) state
   NotificationPosition = "TopRight",  -- String ("TopRight", "TopLeft", "BottomRight", "BottomLeft") - Corner for notifications
   ConfigFolder = "AXIOM_CFG",       -- String (Name of the workspace folder for saving configs)
@@ -51,6 +51,9 @@ local Window = Library.CreateWindow({
   Keybinds = true,
   WindowSize = Vector2.new(650, 600),
   OpenKeybind = Enum.KeyCode.RightShift,
+  AutoDropdownWidth = false,          -- Boolean (true / false) - Auto-stretch dropdowns up to the end of their name (full width if unnamed)
+  IndependentScroll = false,          -- Boolean (true / false) - Scroll left and right block columns independently
+  OpenCloseAnimation = true,          -- Boolean (true / false) - Enable/disable open & close animations (false or DisableAnimations = true = instant toggle)
   Theme = {
     Accent = Color3.fromRGB(110, 100, 255),    -- Accent color
     Background = Color3.fromRGB(24, 23, 35),   -- Background color
@@ -74,7 +77,10 @@ local Window = Library.CreateWindow({
     DoubleOutline = false, -- Double Outline mode: Outlines + Background border (true / false)
     InternalOutlines = "Off", -- Internal Outlines ("Off", "Only Blocks", "Only Elements", "All")
     ElementStyle = 1, -- GUI Style (1, 2, 3, 4)
-    CloseAnimation = 4, -- Close Animation (1 = Fade Slide Down, 2 = Fade Slide Up, 3 = Zoom Fade, 4 = Slide Right)
+    OpenCloseAnimation = true, -- Open/Close Animation (true / false)
+    CloseAnimation = 4, -- Close Animation (1 = Fade Slide Down, 2 = Fade Slide Up, 3 = Zoom Fade, 4 = Slide Right, "None" / 0 / false = Disable)
+    AutoDropdownWidth = false, -- Auto Adapt Dropdowns (true / false)
+    IndependentScroll = false, -- Independent Column Scroll (true / false)
     TopbarAlign = "Right", -- Topbar Elements Pos ("Right", "Left")
     ShowSearchBar = true, -- Show Search Bar (true / false)
     ShowProfile = true, -- Show Profile (true / false)
@@ -95,11 +101,18 @@ Window:SetOpenKeybind(Enum.KeyCode.Insert)
 local currentKey = Window:GetOpenKeybind()
 
 Window:SetThemeOption("DoubleOutline", true)
+Window:SetThemeOption("AutoDropdownWidth", true)
+Window:SetThemeOption("IndependentScroll", true)
+Window:SetThemeOption("OpenCloseAnimation", false)
+
 Window:SetTheme({
     Accent = Color3.fromRGB(255, 95, 110),
     MainOutlineEnabled = true,
     DoubleOutline = true,
-    ElementStyle = 2
+    ElementStyle = 2,
+    AutoDropdownWidth = true,
+    IndependentScroll = true,
+    OpenCloseAnimation = true
 })
 Window:SetHUDTransparency(0.25)
 ```
@@ -128,6 +141,7 @@ Section:SetText("Updated Section")
 ```
 
 Detached blocks, their positions, main window size/position, and watermark position are automatically saved and restored by the Config System.
+When `IndependentScroll` is enabled (via `CreateWindow` or **GUI Edit → Independent Column Scroll**), left and right columns scroll independently on every tab.
 
 ## Buttons
 
@@ -190,7 +204,7 @@ local Aura = Block:CreateToggle({
 Aura:SetKeybind(Enum.KeyCode.J)
 ```
 
-### Toggle + color
+### Toggle + color (1–4 colorpickers)
 
 ``` lua
 local ESP = Block:CreateToggle({
@@ -198,16 +212,38 @@ local ESP = Block:CreateToggle({
     Default = true,
     Color = Color3.fromRGB(110, 100, 255),
     Color2 = Color3.fromRGB(0, 255, 0),
-    Callback = function(state, color, color2)
-        print("ESP:", state, color, color2)
+    Color3 = Color3.fromRGB(255, 80, 80),
+    Color4 = Color3.fromRGB(255, 255, 0),
+    Callback = function(state, color, color2, color3, color4)
+        print("ESP:", state, color, color2, color3, color4)
+    end
+})
+
+-- Or using the Colors table shorthand:
+local Glow = Block:CreateToggle({
+    Name = "Glow",
+    Default = false,
+    Colors = {
+        Color3.fromRGB(255, 0, 0),
+        Color3.fromRGB(0, 255, 0),
+        Color3.fromRGB(0, 0, 255),
+        Color3.fromRGB(255, 255, 255)
+    },
+    Callback = function(state, c1, c2, c3, c4)
+        print("Glow:", state, c1, c2, c3, c4)
     end
 })
 
 ESP:SetColor(Color3.fromRGB(0, 255, 0))
 ESP:SetColor2(Color3.fromRGB(255, 255, 0))
+ESP:SetColor3(Color3.fromRGB(0, 255, 255))
+ESP:SetColor4(Color3.fromRGB(255, 0, 255))
+ESP:SetColorAt(3, Color3.fromRGB(120, 200, 255))
+ESP:SetColors(Color3.new(1, 0, 0), Color3.new(0, 1, 0), Color3.new(0, 0, 1), Color3.new(1, 1, 0))
+local c1, c2, c3, c4 = ESP:GetColors()
 ```
 
-### Toggle + keybind + color
+### Toggle + keybind + color (up to 4)
 
 ``` lua
 local Chams = Block:CreateToggle({
@@ -216,14 +252,18 @@ local Chams = Block:CreateToggle({
     Keybind = Enum.KeyCode.C,
     Color = Color3.fromRGB(255, 100, 100),
     Color2 = Color3.fromRGB(0, 255, 0),
-    Callback = function(state, color, color2, bind)
-        print("Chams:", state, color, color2, bind)
+    Color3 = Color3.fromRGB(0, 170, 255),
+    Color4 = Color3.fromRGB(255, 255, 255),
+    Callback = function(state, color, color2, color3, color4, bind)
+        print("Chams:", state, color, color2, color3, color4, bind)
     end
 })
 
 Chams:Set(true)
 Chams:SetColor(Color3.fromRGB(0, 255, 255))
 Chams:SetColor2(Color3.fromRGB(255, 0, 255))
+Chams:SetColor3(Color3.fromRGB(255, 180, 0))
+Chams:SetColor4(Color3.fromRGB(200, 200, 255))
 Chams:SetKeybind(Enum.KeyCode.Z)
 ```
 
@@ -251,6 +291,9 @@ Picture:SetDescription("Updated description.")
 
 ## Dropdowns
 
+Multiple dropdowns can be opened at the same time and remain open while dragging the window or scrolling. Open dropdowns close only when clicked again, when an item is selected in single-select mode, or when clicking empty space (the window drag strip is excluded).
+Every dropdown can be stretched via its left handle up to the end of its name (minimum width is the default width).
+
 ### Single selection
 
 ``` lua
@@ -265,6 +308,19 @@ local Target = Block:CreateDropdown({
 
 Target:SetOptions({"Chest", "Feet", "Hands"})
 Target:Set("Chest")
+```
+
+### Nameless (full-width stretchable) dropdown
+
+``` lua
+local Mode = Block:CreateDropdown({
+    Name = "", -- or false
+    Options = {"Legit", "Semi-Rage", "Rage"},
+    Default = "Legit",
+    Callback = function(selected)
+        print("Mode:", selected)
+    end
+})
 ```
 
 ### Dropdown with item icons
@@ -411,6 +467,8 @@ MenuKey:SetKeybind(Enum.KeyCode.X)
 
 ## Colorpicker
 
+### Single colorpicker
+
 ``` lua
 local Color = Block:CreateColorpicker({
     Name = "Ambient Color",
@@ -421,6 +479,45 @@ local Color = Block:CreateColorpicker({
 })
 
 Color:SetColor(Color3.fromRGB(100, 255, 100))
+```
+
+### Multi colorpicker (1–4 colors)
+
+``` lua
+-- Using Colors / Defaults / Default table
+local Palette = Block:CreateColorpicker({
+    Name = "Chams Palette",
+    Colors = {
+        Color3.fromRGB(255, 80, 80),
+        Color3.fromRGB(80, 255, 80),
+        Color3.fromRGB(80, 140, 255),
+        Color3.fromRGB(255, 220, 80)
+    },
+    Callback = function(c1, c2, c3, c4)
+        print("Colors:", c1, c2, c3, c4)
+    end
+})
+
+-- Using Default..Default4 (also supports Color..Color4 or Count = 1..4)
+local TeamColors = Block:CreateColorpicker({
+    Name = "Team Colors",
+    Default = Color3.fromRGB(255, 255, 255),
+    Default2 = Color3.fromRGB(0, 255, 0),
+    Default3 = Color3.fromRGB(255, 0, 0),
+    Default4 = Color3.fromRGB(0, 170, 255),
+    Callback = function(c1, c2, c3, c4)
+        print("Team Colors:", c1, c2, c3, c4)
+    end
+})
+
+Palette:SetColor(Color3.fromRGB(255, 0, 0))
+Palette:SetColor2(Color3.fromRGB(0, 255, 0))
+Palette:SetColor3(Color3.fromRGB(0, 0, 255))
+Palette:SetColor4(Color3.fromRGB(255, 255, 0))
+Palette:SetColorAt(2, Color3.fromRGB(0, 255, 200))
+Palette:SetColors({Color3.new(1, 1, 1), Color3.new(0, 0, 0), Color3.new(1, 0, 0), Color3.new(0, 1, 0)})
+local firstColor = Palette:GetColor()
+local c1, c2, c3, c4 = Palette:GetColors()
 ```
 
 ## 3D Object
@@ -555,9 +652,16 @@ UpdateButton:CreateButton({
         ESP:SetColor(Color3.fromRGB(0, 255, 0))
 
         Chams:Set(true)
-        Chams:SetColor(Color3.fromRGB(0, 255, 255))
-        Chams:SetColor2(Color3.fromRGB(255, 0, 255))
+        Chams:SetColors(
+            Color3.fromRGB(0, 255, 255),
+            Color3.fromRGB(255, 0, 255),
+            Color3.fromRGB(255, 180, 0),
+            Color3.fromRGB(200, 200, 255)
+        )
         Chams:SetKeybind(Enum.KeyCode.Z)
+
+        Palette:SetColorAt(1, Color3.fromRGB(255, 90, 90))
+        Palette:SetColor3(Color3.fromRGB(90, 255, 140))
 
         Label:SetText("TEXT SUCCESSFULLY UPDATED!")
         Section:SetText("UPDATED SECTION NAME")
@@ -598,6 +702,12 @@ Window.ToggleEditMode(true)
 Window.ToggleEditMode(false)
 ```
 
+### Popups
+
+``` lua
+Window.CloseAllPopups()
+```
+
 ## Complete API Cheat Sheet
 
 ``` text
@@ -626,6 +736,7 @@ Library
    ├─ SetTheme
    ├─ SetHUDTransparency
    ├─ ToggleEditMode
+   ├─ CloseAllPopups
    ├─ Watermark
    │  ├─ SetVisible
    │  └─ SetLogo
@@ -640,12 +751,12 @@ Section       → SetText
 Label         → SetText
 Button        → SetText, SetCallback
 ButtonKeybind → SetText, SetCallback, SetKeybind
-Toggle        → Set, SetColor, SetColor2, SetKeybind
+Toggle        → Set, SetColor, SetColor2, SetColor3, SetColor4, SetColorAt, SetColors, GetColors, SetKeybind
 Input         → SetText
 Slider        → Set
 RangeSlider   → Set, Get
 Dropdown      → SetOptions, Set
-Colorpicker   → SetColor
+Colorpicker   → SetColor, SetColor2, SetColor3, SetColor4, SetColorAt, SetColors, GetColor, GetColors
 Keybind       → SetKeybind
 Picture       → SetImage, SetSize, SetDescription
 Object        → SetObject, SetDescription, SetSize, ResetRotation
