@@ -4365,6 +4365,7 @@ local function buildToggleElement(ctx, reg, cfg)
 		end
 	end
 	reg.RegisterAPI("Toggle", tglName, api, hasKB)
+	if anyCP then fireCallback() end
 	if state then task.spawn(fireCallback) end
 	return api
 end
@@ -4918,6 +4919,7 @@ local function buildColorpickerElement(ctx, reg, cpConfig)
 	updateStyle(ctx.THEME.ElementStyle)
 
 	reg.RegisterElement(cpName, container)
+	fireCallback()
 
 	local api = {}
 	function api:SetColorAt(index, c)
@@ -5842,7 +5844,7 @@ local function populateSettingsTab(ctx)
 				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
 				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
 				blockLayout.Padding = UDim.new(0, 4)
-				titleLbl.Size = UDim.new(1, 0, 0, 16)
+				titleLbl.Size = UDim2.new(1, 0, 0, 16)
 			else
 				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 12), UDim.new(0, 12)
 				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
@@ -8460,7 +8462,7 @@ function Library.CreateWindow(arg1, arg2)
 					local p = compact and 8 or 12
 					blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, p), UDim.new(0, p), UDim.new(0, p), UDim.new(0, p)
 					blockLayout.Padding = UDim.new(0, compact and 4 or 6)
-					headerWrapper.Size = UDim.new(1, 0, 0, compact and 22 or 26)
+					headerWrapper.Size = UDim2.new(1, 0, 0, compact and 22 or 26)
 					dummyCard.Size = UDim2.new(1, 0, 0, compact and 30 or 38)
 					dummyTitle.TextSize = compact and 12 or 13
 					for _, c in pairs(contentContainers) do
