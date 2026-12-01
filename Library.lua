@@ -5842,7 +5842,7 @@ local function populateSettingsTab(ctx)
 				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
 				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
 				blockLayout.Padding = UDim.new(0, 4)
-				titleLbl.Size = UDim2.new(1, 0, 0, 16)
+				titleLbl.Size = UDim.new(1, 0, 0, 16)
 			else
 				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 12), UDim.new(0, 12)
 				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
