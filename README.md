@@ -51,9 +51,6 @@ local Window = Library.CreateWindow({
   Keybinds = true,
   WindowSize = Vector2.new(650, 600),
   OpenKeybind = Enum.KeyCode.RightShift,
-  AutoDropdownWidth = false,          -- Boolean (true / false) - Auto-stretch dropdowns up to the end of their name (full width if unnamed)
-  IndependentScroll = false,          -- Boolean (true / false) - Scroll left and right block columns independently
-  OpenCloseAnimation = true,          -- Boolean (true / false) - Enable/disable open & close animations (false or DisableAnimations = true = instant toggle)
   Theme = {
     Accent = Color3.fromRGB(110, 100, 255),    -- Accent color
     Background = Color3.fromRGB(24, 23, 35),   -- Background color
