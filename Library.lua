@@ -682,6 +682,31 @@ local function createThemeSystem(ctx)
 		end
 	end
 
+	function ctx.UpdateAutoDropdownWidth(enabled)
+		THEME.AutoDropdownWidth = (enabled == true)
+		if ctx.Window and ctx.Window._dropdownAutoCallbacks then
+			for _, cb in ipairs(ctx.Window._dropdownAutoCallbacks) do
+				cb()
+			end
+		end
+	end
+
+	function ctx.UpdateIndependentScroll(enabled)
+		THEME.IndependentScroll = (enabled == true)
+		if ctx.Window and ctx.Window._columnScrollCallbacks then
+			for _, cb in ipairs(ctx.Window._columnScrollCallbacks) do
+				cb()
+			end
+		end
+		if ctx.Window and ctx.Window.CurrentTab then
+			ctx.Window.CurrentTab._needsSync = true
+			ctx.Window.CurrentTab:_flushSync()
+		end
+		if ctx.SyncOpenPopups then
+			ctx.SyncOpenPopups()
+		end
+	end
+
 	function ctx.CleanupThemeSystem()
 		table.clear(themeBindings)
 		table.clear(doubleOutlines)
@@ -3227,6 +3252,10 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	end
 
 	table.insert(ctx.Window._styleCallbacks, function() applyDropdownLayout(true) end)
+	table.insert(ctx.Window._dropdownAutoCallbacks, function()
+		customWidthFrac = nil
+		applyDropdownLayout(true)
+	end)
 	reg.RegisterSync(function() applyDropdownLayout(true) end)
 	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() applyDropdownLayout(false) end))
 	ctx.TrackConnection(label:GetPropertyChangedSignal("Font"):Connect(function() applyDropdownLayout(true) end))
@@ -5913,6 +5942,11 @@ local function populateSettingsTab(ctx)
 			ctx.FullUpdateLayout()
 		end
 	})
+	layoutBlock:CreateToggle({
+		Name = "Open/Close Animation",
+		Default = THEME.OpenCloseAnimation,
+		Callback = function(s) THEME.OpenCloseAnimation = s end
+	})
 	layoutBlock:CreateDropdown({
 		Name = "Close Animation",
 		Options = { "Fade Slide Down", "Fade Slide Up", "Zoom Fade", "Slide Right" },
@@ -5920,6 +5954,16 @@ local function populateSettingsTab(ctx)
 		Callback = function(opt)
 			THEME.CloseAnimation = (opt == "Fade Slide Up" and 2) or (opt == "Zoom Fade" and 3) or (opt == "Slide Right" and 4) or 1
 		end
+	})
+	layoutBlock:CreateToggle({
+		Name = "Auto Adapt Dropdowns",
+		Default = THEME.AutoDropdownWidth,
+		Callback = function(s) ctx.UpdateAutoDropdownWidth(s) end
+	})
+	layoutBlock:CreateToggle({
+		Name = "Independent Column Scroll",
+		Default = THEME.IndependentScroll,
+		Callback = function(s) ctx.UpdateIndependentScroll(s) end
 	})
 	layoutBlock:CreateToggle({
 		Name = "Show Watermark",
@@ -6168,17 +6212,22 @@ function Library.CreateWindow(arg1, arg2)
 		return fallback
 	end
 	for k in pairs(THEME) do
-		if k ~= "OpenCloseAnimation" and k ~= "AutoDropdownWidth" and k ~= "IndependentScroll" then
-			local v = getSetting(k)
-			if v ~= nil then THEME[k] = v end
-		end
+		local v = getSetting(k)
+		if v ~= nil then THEME[k] = v end
 	end
 	THEME.HUDTransparency = math.clamp(tonumber(THEME.HUDTransparency) or 0, 0, 1)
 
-	local openCloseAnim = THEME_DEFAULTS.OpenCloseAnimation
-	if customTheme.OpenCloseAnimation ~= nil then
-		openCloseAnim = (customTheme.OpenCloseAnimation == true)
-	end
+	local openCloseAnim = THEME.OpenCloseAnimation ~= false
+	local rawAnimFlag = getSetting("OpenCloseAnimation", nil)
+	if rawAnimFlag == nil then rawAnimFlag = getSetting("Animations", nil) end
+	if rawAnimFlag == nil then rawAnimFlag = getSetting("CloseAnimationEnabled", nil) end
+	if rawAnimFlag ~= nil then openCloseAnim = (rawAnimFlag == true) end
+
+	local disableAnimFlag = getSetting("DisableAnimations", nil)
+	if disableAnimFlag == nil then disableAnimFlag = getSetting("DisableCloseAnimation", nil) end
+	if disableAnimFlag == nil then disableAnimFlag = getSetting("DisableOpenCloseAnim", nil) end
+	if disableAnimFlag == nil then disableAnimFlag = getSetting("NoCloseAnimation", nil) end
+	if disableAnimFlag ~= nil then openCloseAnim = not (disableAnimFlag == true) end
 
 	if THEME.CloseAnimation == false or THEME.CloseAnimation == 0 or THEME.CloseAnimation == "None" or THEME.CloseAnimation == "Instant" then
 		openCloseAnim = false
@@ -6188,8 +6237,19 @@ function Library.CreateWindow(arg1, arg2)
 		THEME.CloseAnimation = animMap[THEME.CloseAnimation] or 1
 	end
 	THEME.OpenCloseAnimation = openCloseAnim
-	THEME.AutoDropdownWidth = (customTheme.AutoDropdownWidth == true)
-	THEME.IndependentScroll = (customTheme.IndependentScroll == true)
+
+	local autoDropW = getSetting("AutoDropdownWidth", nil)
+	if autoDropW == nil then autoDropW = getSetting("DropdownAutoWidth", nil) end
+	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdown", nil) end
+	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdowns", nil) end
+	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdownWidth", nil) end
+	if autoDropW ~= nil then THEME.AutoDropdownWidth = (autoDropW == true) end
+
+	local indepScroll = getSetting("IndependentScroll", nil)
+	if indepScroll == nil then indepScroll = getSetting("IndependentColumnScroll", nil) end
+	if indepScroll == nil then indepScroll = getSetting("SeparateColumnScroll", nil) end
+	if indepScroll == nil then indepScroll = getSetting("SplitScroll", nil) end
+	if indepScroll ~= nil then THEME.IndependentScroll = (indepScroll == true) end
 
 	local keybindsEnabled = getSetting("ShowKeybindsHUD", nil)
 	if keybindsEnabled == nil then
@@ -6218,6 +6278,8 @@ function Library.CreateWindow(arg1, arg2)
 		CurrentTab = nil,
 		_connections = {},
 		_styleCallbacks = {},
+		_dropdownAutoCallbacks = {},
+		_columnScrollCallbacks = {},
 		_detachedBlocks = {},
 		_openPopups = {},
 		ActivePopupClose = nil,
@@ -7034,52 +7096,71 @@ function Library.CreateWindow(arg1, arg2)
 	pagesFolder.Parent = main
 
 	local function createColumnsContainer(parentFrame)
-		local indep = (THEME.IndependentScroll == true)
+		local unifiedScroll = Instance.new("ScrollingFrame")
+		unifiedScroll.Name = "UnifiedScroll"
+		unifiedScroll.Size = UDim2.fromScale(1, 1)
+		unifiedScroll.BackgroundTransparency = 1
+		unifiedScroll.BorderSizePixel = 0
+		unifiedScroll.ScrollBarThickness = 0
+		unifiedScroll.ScrollingEnabled = true
+		unifiedScroll.ClipsDescendants = true
+		unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+		unifiedScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+		unifiedScroll.Parent = parentFrame
 
-		local pageContent
-		if indep then
-			pageContent = Instance.new("Frame")
-			pageContent.ClipsDescendants = true
-		else
-			pageContent = Instance.new("ScrollingFrame")
-			pageContent.ScrollBarThickness = 0
-			pageContent.ScrollingEnabled = true
-			pageContent.ClipsDescendants = true
-			pageContent.CanvasSize = UDim2.new(0, 0, 0, 0)
-			pageContent.AutomaticCanvasSize = Enum.AutomaticSize.None
+		local unifiedPadding = Instance.new("UIPadding")
+		unifiedPadding.Parent = unifiedScroll
+
+		local unifiedLayout = Instance.new("UIListLayout")
+		unifiedLayout.FillDirection = Enum.FillDirection.Horizontal
+		unifiedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		unifiedLayout.Parent = unifiedScroll
+
+		local splitHost = Instance.new("Frame")
+		splitHost.Name = "SplitScrollHost"
+		splitHost.Size = UDim2.fromScale(1, 1)
+		splitHost.BackgroundTransparency = 1
+		splitHost.BorderSizePixel = 0
+		splitHost.ClipsDescendants = true
+		splitHost.Visible = false
+		splitHost.Parent = parentFrame
+
+		local splitPadding = Instance.new("UIPadding")
+		splitPadding.Parent = splitHost
+
+		local splitLayout = Instance.new("UIListLayout")
+		splitLayout.FillDirection = Enum.FillDirection.Horizontal
+		splitLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		splitLayout.Parent = splitHost
+
+		local function makeSplitCol(order)
+			local sc = Instance.new("ScrollingFrame")
+			sc.BackgroundTransparency = 1
+			sc.BorderSizePixel = 0
+			sc.ScrollBarThickness = 0
+			sc.ScrollingEnabled = true
+			sc.ClipsDescendants = true
+			sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+			sc.AutomaticCanvasSize = Enum.AutomaticSize.None
+			sc.LayoutOrder = order
+			sc.Parent = splitHost
+
+			local sp = Instance.new("UIPadding")
+			sp.Parent = sc
+			return sc, sp
 		end
-		pageContent.Size = UDim2.fromScale(1, 1)
-		pageContent.BackgroundTransparency = 1
-		pageContent.BorderSizePixel = 0
-		pageContent.Parent = parentFrame
 
-		local pagePadding = Instance.new("UIPadding")
-		pagePadding.Parent = pageContent
-
-		local columnsLayout = Instance.new("UIListLayout")
-		columnsLayout.FillDirection = Enum.FillDirection.Horizontal
-		columnsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		columnsLayout.Parent = pageContent
+		local leftScroll, leftScrollPad = makeSplitCol(1)
+		local rightScroll, rightScrollPad = makeSplitCol(2)
 
 		local function makeColumn(order)
-			local col
-			if indep then
-				col = Instance.new("ScrollingFrame")
-				col.ScrollBarThickness = 0
-				col.ScrollingEnabled = true
-				col.ClipsDescendants = true
-				col.CanvasSize = UDim2.new(0, 0, 0, 0)
-				col.AutomaticCanvasSize = Enum.AutomaticSize.None
-				col.AutomaticSize = Enum.AutomaticSize.None
-			else
-				col = Instance.new("Frame")
-				col.ClipsDescendants = false
-				col.AutomaticSize = Enum.AutomaticSize.Y
-			end
+			local col = Instance.new("Frame")
 			col.BackgroundTransparency = 1
 			col.BorderSizePixel = 0
+			col.ClipsDescendants = false
+			col.AutomaticSize = Enum.AutomaticSize.Y
 			col.LayoutOrder = order
-			col.Parent = pageContent
+			col.Parent = unifiedScroll
 
 			local colLayout = Instance.new("UIListLayout")
 			colLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -7089,26 +7170,26 @@ function Library.CreateWindow(arg1, arg2)
 			colPad.PaddingLeft = UDim.new(0, 2)
 			colPad.PaddingRight = UDim.new(0, 2)
 			colPad.Parent = col
-			return col, colLayout, colPad
+			return col, colLayout
 		end
 
-		local leftCol, leftLayout, leftPad = makeColumn(1)
-		local rightCol, rightLayout, rightPad = makeColumn(2)
+		local leftCol, leftLayout = makeColumn(1)
+		local rightCol, rightLayout = makeColumn(2)
 
 		local function syncCanvasSize()
-			if ctx.IsZooming or not pageContent.Parent then return end
+			if ctx.IsZooming or not parentFrame.Parent then return end
 			local style = THEME.ElementStyle
 			local compact = (style == 3 or style == 4)
 			local pad = compact and 8 or 14
-			if indep then
+			if THEME.IndependentScroll == true then
 				local lh = math.ceil(leftLayout.AbsoluteContentSize.Y / uiScaleValue) + (pad * 2)
 				local rh = math.ceil(rightLayout.AbsoluteContentSize.Y / uiScaleValue) + (pad * 2)
-				leftCol.CanvasSize = UDim2.new(0, 0, 0, lh)
-				rightCol.CanvasSize = UDim2.new(0, 0, 0, rh)
+				leftScroll.CanvasSize = UDim2.new(0, 0, 0, lh)
+				rightScroll.CanvasSize = UDim2.new(0, 0, 0, rh)
 			else
 				local maxH = math.max(leftLayout.AbsoluteContentSize.Y, rightLayout.AbsoluteContentSize.Y)
 				local totalH = math.ceil(maxH / uiScaleValue) + (pad * 2)
-				pageContent.CanvasSize = UDim2.new(0, 0, 0, totalH)
+				unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
 			end
 		end
 
@@ -7119,46 +7200,67 @@ function Library.CreateWindow(arg1, arg2)
 			local horizPad = pad - 2
 			local gap = pad - 4
 			local colOff = gap / 2
+			local indep = (THEME.IndependentScroll == true)
 
-			pagePadding.PaddingLeft = UDim.new(0, horizPad)
-			pagePadding.PaddingRight = UDim.new(0, horizPad)
-			columnsLayout.Padding = UDim.new(0, gap)
 			leftLayout.Padding = UDim.new(0, pad)
 			rightLayout.Padding = UDim.new(0, pad)
 
 			if indep then
-				pagePadding.PaddingTop = UDim.new(0, 0)
-				pagePadding.PaddingBottom = UDim.new(0, 0)
+				unifiedScroll.Visible = false
+				unifiedScroll.CanvasPosition = Vector2.zero
+				splitHost.Visible = true
 
-				for _, c in ipairs({ { leftCol, leftPad }, { rightCol, rightPad } }) do
-					local col, cPad = c[1], c[2]
-					col.Size = UDim2.new(0.5, -colOff, 1, 0)
-					cPad.PaddingTop = UDim.new(0, pad)
-					cPad.PaddingBottom = UDim.new(0, pad)
-				end
+				splitPadding.PaddingLeft = UDim.new(0, horizPad)
+				splitPadding.PaddingRight = UDim.new(0, horizPad)
+				splitLayout.Padding = UDim.new(0, gap)
+
+				leftScroll.Size = UDim2.new(0.5, -colOff, 1, 0)
+				rightScroll.Size = UDim2.new(0.5, -colOff, 1, 0)
+				leftScrollPad.PaddingTop = UDim.new(0, pad)
+				leftScrollPad.PaddingBottom = UDim.new(0, pad)
+				rightScrollPad.PaddingTop = UDim.new(0, pad)
+				rightScrollPad.PaddingBottom = UDim.new(0, pad)
+
+				if leftCol.Parent ~= leftScroll then leftCol.Parent = leftScroll end
+				if rightCol.Parent ~= rightScroll then rightCol.Parent = rightScroll end
+				leftCol.Size = UDim2.new(1, 0, 0, 0)
+				rightCol.Size = UDim2.new(1, 0, 0, 0)
 			else
-				pagePadding.PaddingTop = UDim.new(0, pad)
-				pagePadding.PaddingBottom = UDim.new(0, pad)
+				splitHost.Visible = false
+				leftScroll.CanvasPosition = Vector2.zero
+				rightScroll.CanvasPosition = Vector2.zero
+				unifiedScroll.Visible = true
 
-				for _, c in ipairs({ { leftCol, leftPad }, { rightCol, rightPad } }) do
-					local col, cPad = c[1], c[2]
-					col.Size = UDim2.new(0.5, -colOff, 0, 0)
-					cPad.PaddingTop = UDim.new(0, 0)
-					cPad.PaddingBottom = UDim.new(0, 0)
-				end
+				unifiedPadding.PaddingTop = UDim.new(0, pad)
+				unifiedPadding.PaddingBottom = UDim.new(0, pad)
+				unifiedPadding.PaddingLeft = UDim.new(0, horizPad)
+				unifiedPadding.PaddingRight = UDim.new(0, horizPad)
+				unifiedLayout.Padding = UDim.new(0, gap)
+
+				if leftCol.Parent ~= unifiedScroll then leftCol.Parent = unifiedScroll end
+				if rightCol.Parent ~= unifiedScroll then rightCol.Parent = unifiedScroll end
+				leftCol.Size = UDim2.new(0.5, -colOff, 0, 0)
+				rightCol.Size = UDim2.new(0.5, -colOff, 0, 0)
 			end
 			syncCanvasSize()
 		end
 
+		local function resetScroll()
+			unifiedScroll.CanvasPosition = Vector2.zero
+			leftScroll.CanvasPosition = Vector2.zero
+			rightScroll.CanvasPosition = Vector2.zero
+		end
+
 		ctx.TrackConnection(leftLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(rightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvasSize))
-		ctx.TrackConnection(pageContent:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
+		ctx.TrackConnection(parentFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 
 		table.insert(Window._styleCallbacks, applyColumnLayout)
+		table.insert(Window._columnScrollCallbacks, applyColumnLayout)
 		applyColumnLayout()
 		task.defer(syncCanvasSize)
 
-		return pageContent, leftCol, rightCol, syncCanvasSize
+		return unifiedScroll, leftCol, rightCol, syncCanvasSize, resetScroll
 	end
 
 	local searchPage = Instance.new("Frame")
@@ -7170,7 +7272,7 @@ function Library.CreateWindow(arg1, arg2)
 	searchPage.Parent = pagesFolder
 	ctx.SearchPage = searchPage
 
-	local searchPageContent, searchLeftCol, searchRightCol, syncSearchColumns = createColumnsContainer(searchPage)
+	local searchPageContent, searchLeftCol, searchRightCol, syncSearchColumns, resetSearchScroll = createColumnsContainer(searchPage)
 
 	local function constructMockBlock(bName, bIcon, parent)
 		local bc = Instance.new("Frame")
@@ -7266,9 +7368,7 @@ function Library.CreateWindow(arg1, arg2)
 		for _, b in ipairs(searchLeftCol:GetChildren()) do if b:IsA("Frame") then b:Destroy() end end
 		for _, b in ipairs(searchRightCol:GetChildren()) do if b:IsA("Frame") then b:Destroy() end end
 
-		if searchPageContent:IsA("ScrollingFrame") then searchPageContent.CanvasPosition = Vector2.zero end
-		if searchLeftCol:IsA("ScrollingFrame") then searchLeftCol.CanvasPosition = Vector2.zero end
-		if searchRightCol:IsA("ScrollingFrame") then searchRightCol.CanvasPosition = Vector2.zero end
+		resetSearchScroll()
 
 		if q == "" then
 			searchPage.Visible = false
@@ -8635,6 +8735,9 @@ function Library.CreateWindow(arg1, arg2)
 		InternalOutlines = { "Layout & Styles~Internal Outlines", "Dropdown" },
 		ElementStyle = { "Layout & Styles~GUI Style", "Style" },
 		CloseAnimation = { "Layout & Styles~Close Animation", "Animation" },
+		OpenCloseAnimation = { "Layout & Styles~Open/Close Animation", "Toggle" },
+		AutoDropdownWidth = { "Layout & Styles~Auto Adapt Dropdowns", "Toggle" },
+		IndependentScroll = { "Layout & Styles~Independent Column Scroll", "Toggle" },
 		ShowWatermark = { "Layout & Styles~Show Watermark", "Toggle" },
 		ShowKeybindsHUD = { "Layout & Styles~Show Keybinds HUD", "Toggle" },
 		TopbarAlign = { "Layout & Styles~Topbar Elements Pos", "Dropdown" },
@@ -8649,11 +8752,28 @@ function Library.CreateWindow(arg1, arg2)
 		TogglePosition = { "Layout & Styles~Toggle Checkbox Pos", "Dropdown" }
 	}
 
+	local keyAliases = {
+		Animations = "OpenCloseAnimation",
+		CloseAnimationEnabled = "OpenCloseAnimation",
+		DropdownAutoWidth = "AutoDropdownWidth",
+		AutoAdaptDropdown = "AutoDropdownWidth",
+		AutoAdaptDropdowns = "AutoDropdownWidth",
+		AutoAdaptDropdownWidth = "AutoDropdownWidth",
+		IndependentColumnScroll = "IndependentScroll",
+		SeparateColumnScroll = "IndependentScroll",
+		SplitScroll = "IndependentScroll"
+	}
+
 	function Window:SetThemeOption(key, value)
 		if key == "OpenKeybind" then return self:SetOpenKeybind(value) end
 		if key == "DropShadows" then return true end
-		if key == "OpenCloseAnimation" or key == "AutoDropdownWidth" or key == "IndependentScroll" then
-			return false
+		if key == "DisableAnimations" or key == "DisableCloseAnimation" or key == "DisableOpenCloseAnim" or key == "NoCloseAnimation" then
+			return self:SetThemeOption("OpenCloseAnimation", not (value == true))
+		end
+		key = keyAliases[key] or key
+
+		if key == "CloseAnimation" and (value == false or value == 0 or value == "None" or value == "Instant") then
+			return self:SetThemeOption("OpenCloseAnimation", false)
 		end
 
 		local binding = controlBindings[key]
