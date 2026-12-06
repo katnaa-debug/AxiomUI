@@ -7103,18 +7103,27 @@ function Library.CreateWindow(arg1, arg2)
 		unifiedScroll.BorderSizePixel = 0
 		unifiedScroll.ScrollBarThickness = 0
 		unifiedScroll.ScrollingEnabled = true
+		unifiedScroll.ScrollingDirection = Enum.ScrollingDirection.Y
 		unifiedScroll.ClipsDescendants = true
 		unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 		unifiedScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 		unifiedScroll.Parent = parentFrame
 
+		local unifiedRow = Instance.new("Frame")
+		unifiedRow.Name = "UnifiedRow"
+		unifiedRow.Size = UDim2.new(1, 0, 0, 0)
+		unifiedRow.AutomaticSize = Enum.AutomaticSize.Y
+		unifiedRow.BackgroundTransparency = 1
+		unifiedRow.BorderSizePixel = 0
+		unifiedRow.Parent = unifiedScroll
+
 		local unifiedPadding = Instance.new("UIPadding")
-		unifiedPadding.Parent = unifiedScroll
+		unifiedPadding.Parent = unifiedRow
 
 		local unifiedLayout = Instance.new("UIListLayout")
 		unifiedLayout.FillDirection = Enum.FillDirection.Horizontal
 		unifiedLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		unifiedLayout.Parent = unifiedScroll
+		unifiedLayout.Parent = unifiedRow
 
 		local splitHost = Instance.new("Frame")
 		splitHost.Name = "SplitScrollHost"
@@ -7139,6 +7148,7 @@ function Library.CreateWindow(arg1, arg2)
 			sc.BorderSizePixel = 0
 			sc.ScrollBarThickness = 0
 			sc.ScrollingEnabled = true
+			sc.ScrollingDirection = Enum.ScrollingDirection.Y
 			sc.ClipsDescendants = true
 			sc.CanvasSize = UDim2.new(0, 0, 0, 0)
 			sc.AutomaticCanvasSize = Enum.AutomaticSize.None
@@ -7160,7 +7170,7 @@ function Library.CreateWindow(arg1, arg2)
 			col.ClipsDescendants = false
 			col.AutomaticSize = Enum.AutomaticSize.Y
 			col.LayoutOrder = order
-			col.Parent = unifiedScroll
+			col.Parent = unifiedRow
 
 			local colLayout = Instance.new("UIListLayout")
 			colLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -7182,13 +7192,21 @@ function Library.CreateWindow(arg1, arg2)
 			local compact = (style == 3 or style == 4)
 			local pad = compact and 8 or 14
 			if THEME.IndependentScroll == true then
-				local lh = math.ceil(leftLayout.AbsoluteContentSize.Y / uiScaleValue) + (pad * 2)
-				local rh = math.ceil(rightLayout.AbsoluteContentSize.Y / uiScaleValue) + (pad * 2)
+				local lh = math.ceil(math.max(leftLayout.AbsoluteContentSize.Y, leftCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
+				local rh = math.ceil(math.max(rightLayout.AbsoluteContentSize.Y, rightCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
 				leftScroll.CanvasSize = UDim2.new(0, 0, 0, lh)
 				rightScroll.CanvasSize = UDim2.new(0, 0, 0, rh)
 			else
-				local maxH = math.max(leftLayout.AbsoluteContentSize.Y, rightLayout.AbsoluteContentSize.Y)
-				local totalH = math.ceil(maxH / uiScaleValue) + (pad * 2)
+				local maxColH = math.max(
+					leftLayout.AbsoluteContentSize.Y,
+					rightLayout.AbsoluteContentSize.Y,
+					leftCol.AbsoluteSize.Y,
+					rightCol.AbsoluteSize.Y
+				)
+				local totalH = math.max(
+					math.ceil(unifiedRow.AbsoluteSize.Y / uiScaleValue),
+					math.ceil(maxColH / uiScaleValue) + (pad * 2)
+				)
 				unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
 			end
 		end
@@ -7237,8 +7255,8 @@ function Library.CreateWindow(arg1, arg2)
 				unifiedPadding.PaddingRight = UDim.new(0, horizPad)
 				unifiedLayout.Padding = UDim.new(0, gap)
 
-				if leftCol.Parent ~= unifiedScroll then leftCol.Parent = unifiedScroll end
-				if rightCol.Parent ~= unifiedScroll then rightCol.Parent = unifiedScroll end
+				if leftCol.Parent ~= unifiedRow then leftCol.Parent = unifiedRow end
+				if rightCol.Parent ~= unifiedRow then rightCol.Parent = unifiedRow end
 				leftCol.Size = UDim2.new(0.5, -colOff, 0, 0)
 				rightCol.Size = UDim2.new(0.5, -colOff, 0, 0)
 			end
@@ -7253,6 +7271,9 @@ function Library.CreateWindow(arg1, arg2)
 
 		ctx.TrackConnection(leftLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(rightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvasSize))
+		ctx.TrackConnection(leftCol:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
+		ctx.TrackConnection(rightCol:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
+		ctx.TrackConnection(unifiedRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(parentFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 
 		table.insert(Window._styleCallbacks, applyColumnLayout)
@@ -7996,6 +8017,9 @@ function Library.CreateWindow(arg1, arg2)
 			for i = 1, #tabData._syncCallbacks do
 				tabData._syncCallbacks[i]()
 			end
+			if tabData._syncColumns then
+				tabData._syncColumns()
+			end
 		end
 
 		local iconAsset = parseAsset(icon)
@@ -8082,7 +8106,7 @@ function Library.CreateWindow(arg1, arg2)
 		page.Parent = pagesFolder
 
 		local _, leftColumn, rightColumn, syncTabColumns = createColumnsContainer(page)
-		tabData:_registerSync(syncTabColumns)
+		tabData._syncColumns = syncTabColumns
 
 		tabData.Button, tabData.Stroke, tabData.Label = tabButton, tabStroke, tabBtnTitle
 		tabData.Icon, tabData.LetterLabel, tabData.Page = tabIconLabel, tabLetterLabel, page
@@ -8211,7 +8235,7 @@ function Library.CreateWindow(arg1, arg2)
 			blockContainer.Name = bName .. "_Block"
 			blockContainer.Size = UDim2.new(1, 0, 0, 40)
 			blockContainer.ZIndex = 100
-			blockContainer.Active = true
+			blockContainer.Active = false
 			blockContainer.Parent = blockAnchor
 			ctx.ApplyTheme(blockContainer, "Card", "BackgroundColor3")
 			ctx.ApplyTheme(blockContainer, "CardTrans", "BackgroundTransparency")
@@ -8262,6 +8286,10 @@ function Library.CreateWindow(arg1, arg2)
 					blockContainer.Size = UDim2.new(0, blockContainer.Size.X.Offset, 0, h)
 				else
 					blockContainer.Size = UDim2.new(1, 0, 0, h)
+					if tabData._syncColumns then
+						tabData._syncColumns()
+						task.defer(tabData._syncColumns)
+					end
 				end
 			end
 			tabData:_registerSync(function() syncBlockSize(true) end)
@@ -8286,6 +8314,7 @@ function Library.CreateWindow(arg1, arg2)
 					return
 				end
 				isDetached = targetState
+				blockContainer.Active = isDetached
 				blockContainer:SetAttribute("IsDetached", isDetached)
 
 				if isDetached then
