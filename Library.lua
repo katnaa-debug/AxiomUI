@@ -33,18 +33,29 @@ local VALID_CHAR_PARTS = {
 	RightUpperLeg = true, RightLowerLeg = true, RightFoot = true
 }
 
+local FIXED_KEYBIND_WIDTH = 34
+local FIXED_TOGGLE_KB_WIDTH = 34
+
 local shortKeys = {
 	LeftControl = "LC", RightControl = "RC", LeftShift = "LS", RightShift = "RS",
-	LeftAlt = "LA", RightAlt = "RA",
+	LeftAlt = "LA", RightAlt = "RA", LeftSuper = "LW", RightSuper = "RW",
+	LeftMeta = "LM", RightMeta = "RM",
 	Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
 	Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
 	LeftBracket = "[", RightBracket = "]", Semicolon = ";", Quote = "'",
 	Comma = ",", Period = ".", Slash = "/", BackSlash = "\\",
-	Minus = "-", Equals = "=", Backquote = "`",
+	Minus = "-", Equals = "=", Backquote = "`", Tilde = "~",
 	Space = "Spc", Tab = "Tab", CapsLock = "Caps", Escape = "Esc",
-	Return = "Ent", KeypadZero = "Num0", KeypadOne = "Num1", KeypadTwo = "Num2",
-	KeypadThree = "Num3", KeypadFour = "Num4", KeypadFive = "Num5", KeypadSix = "Num6",
-	KeypadSeven = "Num7", KeypadEight = "Num8", KeypadNine = "Num9"
+	Return = "Ent", Backspace = "Bck", Delete = "Del", Insert = "Ins",
+	Home = "Hom", End = "End", PageUp = "PgU", PageDown = "PgD",
+	Print = "Prt", ScrollLock = "Scr", Pause = "Pau", NumLock = "Num",
+	SysReq = "Sys", Break = "Brk", Clear = "Clr", Menu = "Menu",
+	Up = "Up", Down = "Dn", Left = "Lft", Right = "Rgt",
+	KeypadZero = "N0", KeypadOne = "N1", KeypadTwo = "N2", KeypadThree = "N3",
+	KeypadFour = "N4", KeypadFive = "N5", KeypadSix = "N6", KeypadSeven = "N7",
+	KeypadEight = "N8", KeypadNine = "N9", KeypadPeriod = "N.",
+	KeypadDivide = "N/", KeypadMultiply = "N*", KeypadMinus = "N-",
+	KeypadPlus = "N+", KeypadEnter = "NEnt", KeypadEquals = "N="
 }
 
 local FontsList = {}
@@ -267,15 +278,20 @@ local function resolveKeycode(value)
 end
 
 local function getShortKey(keyObj)
-	if type(keyObj) == "string" then return keyObj end
-	if not keyObj or keyObj == Enum.KeyCode.Unknown then return "None" end
-	return shortKeys[keyObj.Name] or keyObj.Name
+	if not keyObj or keyObj == Enum.KeyCode.Unknown or keyObj == "Unknown" or keyObj == "None" then
+		return "None"
+	end
+	local name = (type(keyObj) == "string") and keyObj or keyObj.Name
+	local s = shortKeys[name] or name
+	if #s > 4 then
+		s = string.sub(s, 1, 3)
+	end
+	return s
 end
 
 local function syncKeyBoxWidth(box, btn, height)
-	local w = math.max(28, math.ceil(TextService:GetTextSize(btn.Text, btn.TextSize, btn.Font, Vector2.new(500, 100)).X) + 12)
-	box.Size = UDim2.new(0, w, 0, height)
-	return w
+	box.Size = UDim2.new(0, FIXED_TOGGLE_KB_WIDTH, 0, height)
+	return FIXED_TOGGLE_KB_WIDTH
 end
 
 local function parseDropdownOption(opt, iconMap)
@@ -1310,6 +1326,7 @@ local function createNotificationSystem(ctx, notifPosition)
 end
 
 local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
+	local WATERMARK_SCALE = isMobile and 0.9 or 1.15
 	local wmH = isMobile and 28 or 32
 
 	local wmHolder = Instance.new("Frame")
@@ -1322,6 +1339,10 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 	wmHolder.ZIndex = 99999
 	wmHolder.Visible = watermarkEnabled
 	wmHolder.Parent = ctx.screenGui
+
+	local wmScale = Instance.new("UIScale")
+	wmScale.Scale = WATERMARK_SCALE
+	wmScale.Parent = wmHolder
 
 	local wmBar = Instance.new("Frame")
 	wmBar.Name = "WatermarkBar"
@@ -1346,7 +1367,7 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 
 	local function syncWMSize()
 		if wmInner.AbsoluteSize.X > 0 then
-			wmHolder.Size = UDim2.new(0, math.round(wmInner.AbsoluteSize.X), 0, wmH)
+			wmHolder.Size = UDim2.new(0, math.round(wmInner.AbsoluteSize.X / WATERMARK_SCALE), 0, wmH)
 		end
 	end
 	ctx.TrackConnection(wmInner:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncWMSize))
@@ -5515,7 +5536,21 @@ local function buildToggleElement(ctx, reg, cfg)
 	local bind = typeof(cfg.Keybind) == "EnumItem" and cfg.Keybind or (cfg.Keybind == true and Enum.KeyCode.Unknown or nil)
 	local isCombo = anyCP or hasKB
 
-	local container = createElementBase(ctx, reg.Container, 24)
+	local row
+	if hasKB then
+		row = Instance.new("Frame")
+		row.Name = "ToggleRow"
+		row.Size = UDim2.new(1, 0, 0, 24)
+		row.BackgroundTransparency = 1
+		row.BorderSizePixel = 0
+		row.LayoutOrder = 2
+		row.Parent = reg.Container
+	end
+
+	local container = createElementBase(ctx, hasKB and row or reg.Container, 24)
+	if hasKB then
+		container.Size = UDim2.new(1, -(FIXED_KEYBIND_WIDTH + 5), 1, 0)
+	end
 	if isCombo then
 		container:SetAttribute("TogglePos", ctx.THEME.TogglePosition)
 		ctx.BindLayout("ComboToggle", container)
@@ -5623,22 +5658,25 @@ local function buildToggleElement(ctx, reg, cfg)
 
 	if hasKB then
 		kbBox = Instance.new("Frame")
-		kbBox.Size = UDim2.new(0, 24, 0, 16)
+		kbBox.Name = "KeybindPart"
+		kbBox.Size = UDim2.new(0, FIXED_KEYBIND_WIDTH, 1, 0)
+		kbBox.AnchorPoint = Vector2.new(1, 0)
+		kbBox.Position = UDim2.new(1, 0, 0, 0)
 		kbBox.BorderSizePixel = 0
 		kbBox.ZIndex = 5
-		kbBox.Parent = container
-		ctx.ApplyTheme(kbBox, "Input", "BackgroundColor3")
-		ctx.ApplyTheme(kbBox, "InputTrans", "BackgroundTransparency")
+		kbBox.Parent = row
+		ctx.ApplyTheme(kbBox, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(kbBox, "ElementTrans", "BackgroundTransparency")
 		local kc = Instance.new("UICorner")
 		kc.Parent = kbBox
 		ctx.RegisterCorner(kc, "Element")
-		ctx.AttachStroke(kbBox, "Element", "Element")
+		ctx.AttachStroke(kbBox, "Always", "Element")
 
 		kbBtn = Instance.new("TextButton")
 		kbBtn.Size = UDim2.fromScale(1, 1)
 		kbBtn.BackgroundTransparency = 1
 		kbBtn.Text = getShortKey(bind)
-		kbBtn.TextSize = 10
+		kbBtn.TextSize = 11
 		kbBtn.ZIndex = 6
 		kbBtn.Parent = kbBox
 		ctx.ApplyTheme(kbBtn, "TextMuted", "TextColor3")
@@ -5665,19 +5703,10 @@ local function buildToggleElement(ctx, reg, cfg)
 					previewBoxes[i].Size = UDim2.new(0, boxSize, 0, boxSize)
 				end
 			end
-			local kbW = 0
-			if kbBox then
-				kbW = syncKeyBoxWidth(kbBox, kbBtn, 16)
-			end
 			local gap = 5
 			if tPos == "Left" then
 				toggleBox.AnchorPoint, toggleBox.Position = Vector2.new(0, 0.5), UDim2.new(0, edge, 0.5, 0)
 				local rightOffset = edge
-				if kbBox then
-					kbBox.AnchorPoint = Vector2.new(1, 0.5)
-					kbBox.Position = UDim2.new(1, -rightOffset, 0.5, 0)
-					rightOffset = rightOffset + kbW + gap
-				end
 				for i = 4, 1, -1 do
 					if previewBoxes[i] then
 						previewBoxes[i].AnchorPoint = Vector2.new(1, 0.5)
@@ -5702,11 +5731,6 @@ local function buildToggleElement(ctx, reg, cfg)
 						previewBoxes[i].Position = UDim2.new(1, -offset, 0.5, 0)
 						offset = offset + boxSize + gap
 					end
-				end
-				if kbBox then
-					kbBox.AnchorPoint = Vector2.new(1, 0.5)
-					kbBox.Position = UDim2.new(1, -offset, 0.5, 0)
-					offset = offset + kbW + gap
 				end
 				if mobileToggle then
 					mobileToggle.AnchorPoint = Vector2.new(1, 0.5)
@@ -5783,15 +5807,20 @@ local function buildToggleElement(ctx, reg, cfg)
 	end))
 
 	if hasKB then
+		ctx.TrackConnection(kbBtn.MouseEnter:Connect(function()
+			if ctx.IsDraggingWindow then return end
+			ctx.TweenTheme(kbBox, "ElementHover", "BackgroundColor3", T_FAST)
+		end))
+		ctx.TrackConnection(kbBtn.MouseLeave:Connect(function()
+			ctx.TweenTheme(kbBox, "Element", "BackgroundColor3", T_FAST)
+		end))
 		ctx.TrackConnection(kbBtn.MouseButton1Click:Connect(function()
 			kbBtn.Text = "..."
 			ctx.TweenTheme(kbBtn, "Accent", "TextColor3", T_FAST)
-			applyToggleLayout()
 			ctx.ActiveKeyBinder = function(keyCode)
 				bind = keyCode
 				kbBtn.Text = getShortKey(bind)
 				ctx.TweenTheme(kbBtn, "TextMuted", "TextColor3", T_FAST)
-				applyToggleLayout()
 				local mb = getMobileBtn and getMobileBtn()
 				if mb then mb.Text = getShortKey(bind) end
 				fireCallback()
@@ -5806,7 +5835,7 @@ local function buildToggleElement(ctx, reg, cfg)
 		end)
 	end
 
-	reg.RegisterElement(tglName, container)
+	reg.RegisterElement(tglName, hasKB and row or container)
 
 	local api = {}
 	function api:Set(newState)
@@ -5854,7 +5883,6 @@ local function buildToggleElement(ctx, reg, cfg)
 		if not hasKB then return end
 		bind = newKey
 		kbBtn.Text = getShortKey(bind)
-		applyToggleLayout()
 		local mb = getMobileBtn and getMobileBtn()
 		if mb then mb.Text = getShortKey(bind) end
 	end
@@ -6057,8 +6085,7 @@ local function buildButtonElement(ctx, reg, btnConfig)
 		end
 		if hasKB then
 			local gap = 5
-			local textW = math.ceil(TextService:GetTextSize(bBtn.Text, bBtn.TextSize, bBtn.Font, Vector2.new(500, 100)).X)
-			local boxW = math.max(38, textW + 14)
+			local boxW = FIXED_KEYBIND_WIDTH
 			kbContainer.Size = UDim2.new(0, boxW, 1, 0)
 			btn.Size = UDim2.new(1, -(boxW + gap), 1, 0)
 			if mobileToggle then
@@ -6266,8 +6293,7 @@ local function buildKeybindElement(ctx, reg, cfg, isSettings)
 
 	local function applyKBLayout()
 		local gap = 5
-		local textW = math.ceil(TextService:GetTextSize(bBtn.Text, bBtn.TextSize, bBtn.Font, Vector2.new(500, 100)).X)
-		local boxW = math.max(38, textW + 14)
+		local boxW = FIXED_KEYBIND_WIDTH
 		kbContainer.Size = UDim2.new(0, boxW, 1, 0)
 		labelPart.Size = UDim2.new(1, -(boxW + gap), 1, 0)
 		if mobileToggle then
