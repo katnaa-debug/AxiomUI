@@ -4,13 +4,13 @@ AxiomUI is a Roblox UI library built around a simple idea:
 
 ## Installation
 
-``` lua
+```lua
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/katnaa-debug/AxiomUI/refs/heads/main/Library.lua"))()
 ```
 
 ## Quick Start
 
-``` lua
+```lua
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/katnaa-debug/AxiomUI/refs/heads/main/Library.lua"))()
 
 local Window = Library:CreateWindow({
@@ -32,23 +32,24 @@ Block:CreateToggle({
 
 ## Window
 
-``` lua
+```lua
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/katnaa-debug/AxiomUI/refs/heads/main/Library.lua"))()
 
 --//====================================================
 --// WINDOW
 --//====================================================
 
-
 local Window = Library.CreateWindow({
   Title = "Axiom",                  -- String (Any text for the hub name)
-  Logo = "rbxassetid://118685771787843", -- Number or String (Asset/Decal ID like 123456 or Texture ID like "rbxassetid://...")
-  Description = "v1.2.0 Showcase",    -- String (Description text below the sidebar)
+  Logo = "rbxassetid://72296609649861", -- Number or String (Asset/Decal ID like 123456 or Texture ID like "rbxassetid://...")
+  Description = "v2.0.0 Showcase",    -- String (Description text below the sidebar)
   Collapsed = false,                  -- Boolean (true / false) - Whether to start the menu in a compact (collapsed) state
   NotificationPosition = "TopRight",  -- String ("TopRight", "TopLeft", "BottomRight", "BottomLeft") - Corner for notifications
   ConfigFolder = "AXIOM_CFG",       -- String (Name of the workspace folder for saving configs)
   Watermark = true,                   -- Boolean (true / false) - Enable watermark by default
-  Keybinds = true,
+  Keybinds = true,                    -- Boolean (true / false) - Show active keybinds HUD
+  RadialMenu = true,                  -- Boolean (true / false) - Enable radial menu
+  RadialKeybind = Enum.KeyCode.V,     -- KeyCode or String - Hold keybind for the radial menu
   WindowSize = Vector2.new(650, 600),
   OpenKeybind = Enum.KeyCode.RightShift,
   Theme = {
@@ -56,28 +57,25 @@ local Window = Library.CreateWindow({
     Background = Color3.fromRGB(24, 23, 35),   -- Background color
     Sidebar = Color3.fromRGB(20, 19, 30),      -- Sidebar color
     Card = Color3.fromRGB(34, 32, 48),         -- Card/Panel color
-    Element = Color3.fromRGB(24, 23, 35),      -- Element color
-    Input = Color3.fromRGB(16, 15, 23),        -- Input/Highlight color
+    Element = Color3.fromRGB(24, 23, 35),      -- Element color (also drives ElementHover automatically)
+    Input = Color3.fromRGB(16, 15, 23),        -- Input/Highlight color (badges, pills, notification bars)
     Outlines = Color3.fromRGB(50, 48, 68),     -- Outline color borders
-    Text = Color3.fromRGB(245, 245, 250), -- Color of the main text
+    Text = Color3.fromRGB(245, 245, 250),      -- Color of the main text
     TextMuted = Color3.fromRGB(145, 142, 165), -- Subtext color
-    BackgroundTrans = 0, -- Background
-    BgImageTrans = 1, -- Bg Image
-    CardTrans = 0, -- Cards & Panels
-    ElementTrans = 0, -- Elements
-    InputTrans = 0, -- Inputs
-    HUDTransparency = 0.45, -- HUD
+    BackgroundTrans = 0, -- Background transparency
+    BgImageTrans = 1, -- Bg Image transparency
+    CardTrans = 0, -- Cards & Panels transparency
+    ElementTrans = 0, -- Elements transparency (applies to Buttons, Toggles, Sliders, Inputs, Dropdowns, etc.)
+    InputTrans = 0, -- Keybind badges & HUD inner accents transparency
+    HUDTransparency = 0.45, -- HUD transparency
     BackgroundImage = "", -- Bg Image ID (Asset ID or Texture ID, e.g. "rbxassetid://123456")
     TextFont = "Gotham", -- Primary Font (Font from Enum.Font)
     SubtextFont = "Gotham", -- Subtext Font (Font from Enum.Font)
     MainOutlineEnabled = false, -- Main GUI Outline (true / false)
     DoubleOutline = false, -- Double Outline mode: Outlines + Background border (true / false)
-    InternalOutlines = "Off", -- Internal Outlines ("Off", "Only Blocks", "Only Elements", "All")
-    ElementStyle = 1, -- GUI Style (1, 2, 3, 4)
+    InternalOutlines = "Off", -- Internal Outlines ("Off", "Only Blocks", "Only Elements", "All"); Slider/Input/Dropdown/Button always keep outlines
     OpenCloseAnimation = true, -- Open/Close Animation (true / false)
     CloseAnimation = 4, -- Close Animation (1 = Fade Slide Down, 2 = Fade Slide Up, 3 = Zoom Fade, 4 = Slide Right, "None" / 0 / false = Disable)
-    AutoDropdownWidth = false, -- Auto Adapt Dropdowns (true / false)
-    IndependentScroll = false, -- Independent Column Scroll (true / false)
     TopbarAlign = "Right", -- Topbar Elements Pos ("Right", "Left")
     ShowSearchBar = true, -- Show Search Bar (true / false)
     ShowProfile = true, -- Show Profile (true / false)
@@ -93,22 +91,22 @@ local Window = Library.CreateWindow({
 
 ### Runtime Window & Theme API
 
-``` lua
+```lua
 Window:SetOpenKeybind(Enum.KeyCode.Insert)
 local currentKey = Window:GetOpenKeybind()
 
+Window:SetRadialEnabled(true)
+Window:SetRadialKeybind(Enum.KeyCode.V)
+local radialActive = Window:IsRadialEnabled()
+local radialKey = Window:GetRadialKeybind()
+
 Window:SetThemeOption("DoubleOutline", true)
-Window:SetThemeOption("AutoDropdownWidth", true)
-Window:SetThemeOption("IndependentScroll", true)
 Window:SetThemeOption("OpenCloseAnimation", false)
 
 Window:SetTheme({
     Accent = Color3.fromRGB(255, 95, 110),
     MainOutlineEnabled = true,
     DoubleOutline = true,
-    ElementStyle = 2,
-    AutoDropdownWidth = true,
-    IndependentScroll = true,
     OpenCloseAnimation = true
 })
 Window:SetHUDTransparency(0.25)
@@ -116,33 +114,34 @@ Window:SetHUDTransparency(0.25)
 
 ## Tabs and Blocks
 
-``` lua
+```lua
 local Tab = Window:CreateTab({
     Name = "Elements Showcase",
-    Icon = "118685771787843"
+    Icon = "72296609649861"
 })
 
 local Block = Tab:CreateBlock({
     Name = "Basic Components",
     Side = "Left",
-    Icon = "rbxassetid://118685771787843"
+    Icon = "rbxassetid://72296609649861"
 })
 
 local Section = Block:CreateSection("Interactive")
 ```
 
-``` lua
+```lua
 Tab:SetTitle("Updated Tab")
 Block:SetTitle("Updated Block")
 Section:SetText("Updated Section")
 ```
 
-Detached blocks, their positions, main window size/position, and watermark position are automatically saved and restored by the Config System.
-When `IndependentScroll` is enabled (via `CreateWindow` or **GUI Edit → Independent Column Scroll**), left and right columns scroll independently on every tab.
+Left and right columns scroll independently on every tab by default. Detached blocks, their positions, main window size/position, and watermark position are automatically saved and restored by the Config System.
 
 ## Buttons
 
-``` lua
+### Basic
+
+```lua
 local Button = Block:CreateButton({
     Name = "Show Notification",
     Callback = function()
@@ -158,23 +157,26 @@ end)
 
 ### Button with keybind
 
-``` lua
-local Button = Block:CreateButtonKeybind({
+Passing `Keybind` (or `Bind` / `Default`) crops the button and adds a matching keybind box on the right. Without `Keybind` (or with `Keybind = false`), no bind box is rendered and the button spans the full width.
+
+```lua
+local KillButton = Block:CreateButton({
     Name = "Kill All Entities",
-    Default = Enum.KeyCode.K,
+    Keybind = Enum.KeyCode.K, -- Accepts Enum.KeyCode, string like "K", or true for unbound ("None")
     Callback = function()
         print("Button or bind activated!")
     end
 })
 
-Button:SetKeybind(Enum.KeyCode.G)
+KillButton:SetKeybind(Enum.KeyCode.G) -- Dynamically add or change bind
+KillButton:SetKeybind(false)          -- Hide bind box and restore full width
 ```
 
 ## Toggles
 
 ### Basic
 
-``` lua
+```lua
 local Toggle = Block:CreateToggle({
     Name = "God Mode",
     Default = true,
@@ -188,7 +190,7 @@ Toggle:Set(false)
 
 ### Toggle + keybind
 
-``` lua
+```lua
 local Aura = Block:CreateToggle({
     Name = "Aura",
     Default = false,
@@ -203,7 +205,7 @@ Aura:SetKeybind(Enum.KeyCode.J)
 
 ### Toggle + color (1–4 colorpickers)
 
-``` lua
+```lua
 local ESP = Block:CreateToggle({
     Name = "ESP",
     Default = true,
@@ -242,7 +244,7 @@ local c1, c2, c3, c4 = ESP:GetColors()
 
 ### Toggle + keybind + color (up to 4)
 
-``` lua
+```lua
 local Chams = Block:CreateToggle({
     Name = "Chams",
     Default = false,
@@ -266,34 +268,34 @@ Chams:SetKeybind(Enum.KeyCode.Z)
 
 ## Label
 
-``` lua
+```lua
 local Label = Block:CreateLabel("This is a label.")
 Label:SetText("Updated text!")
 ```
 
 ## Picture
 
-``` lua
+```lua
 local Picture = Block:CreatePicture({
     Name = "Target Avatar",
-    Image = "118685771787843",
+    Image = "72296609649861",
     Size = 100,
     Description = "Example image description."
 })
 
-Picture:SetImage("rbxassetid://7059346373")
+Picture:SetImage("rbxassetid://106205298246017")
 Picture:SetSize(40)
 Picture:SetDescription("Updated description.")
 ```
 
 ## Dropdowns
 
-Multiple dropdowns can be opened at the same time and remain open while dragging the window or scrolling. Open dropdowns close only when clicked again, when an item is selected in single-select mode, or when clicking empty space (the window drag strip is excluded).
-Every dropdown can be stretched via its left handle up to the end of its name (minimum width is the default width).
+All dropdowns span the full width of the block. When nothing is selected, the closed header displays `Name`; once selected, it displays `Name | Selected` (truncated with `..` before the arrow).
+Multiple dropdowns can be opened at the same time and remain open while dragging the window or scrolling. Clicking an already-selected item in single-selection mode deselects it (`nil`) without closing the dropdown.
 
 ### Single selection
 
-``` lua
+```lua
 local Target = Block:CreateDropdown({
     Name = "Aimbot Target",
     Options = {"Head", "Torso", "Random", "Closest"},
@@ -307,9 +309,9 @@ Target:SetOptions({"Chest", "Feet", "Hands"})
 Target:Set("Chest")
 ```
 
-### Nameless (full-width stretchable) dropdown
+### Nameless dropdown
 
-``` lua
+```lua
 local Mode = Block:CreateDropdown({
     Name = "", -- or false
     Options = {"Legit", "Semi-Rage", "Rage"},
@@ -322,12 +324,12 @@ local Mode = Block:CreateDropdown({
 
 ### Dropdown with item icons
 
-``` lua
+```lua
 local Weapon = Block:CreateDropdown({
     Name = "Weapon",
     Options = {
-        {Name = "Sword", Icon = "rbxassetid://118685771787843"},
-        {Name = "Bow", Icon = "7059346373"},
+        {Name = "Sword", Icon = "rbxassetid://72296609649861"},
+        {Name = "Bow", Icon = "106205298246017"},
         "Fists"
     },
     Default = "Sword",
@@ -340,8 +342,8 @@ local Tool = Block:CreateDropdown({
     Name = "Tool",
     Options = {"Hammer", "Wrench"},
     Icons = {
-        Hammer = "rbxassetid://118685771787843",
-        Wrench = 7059346373
+        Hammer = "rbxassetid://72296609649861",
+        Wrench = 106205298246017
     },
     Default = "Hammer",
     Callback = function(selected)
@@ -352,7 +354,7 @@ local Tool = Block:CreateDropdown({
 
 ### Multi selection
 
-``` lua
+```lua
 local Hitboxes = Block:CreateDropdown({
     Name = "Target Hitboxes",
     Options = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"},
@@ -369,45 +371,16 @@ local Hitboxes = Block:CreateDropdown({
 Hitboxes:Set({"Left Arm", "Right Arm"})
 ```
 
-### Search
-
-``` lua
-local Player = Block:CreateDropdown({
-    Name = "Target Player",
-    Options = {"Player1", "Player2", "NoobMaster69", "ProGamer", "Robloxian", "Guest_1234"},
-    Search = true,
-    Callback = function(selected)
-        print("Target:", selected)
-    end
-})
-```
-
-### Search + Multi
-
-``` lua
-local Whitelist = Block:CreateDropdown({
-    Name = "Whitelist Friends",
-    Options = {"Player1", "Player2", "NoobMaster69", "ProGamer", "Robloxian", "Guest_1234"},
-    Multi = true,
-    Search = true,
-    MaxSelections = 5,
-    Callback = function(selected)
-        for _, value in ipairs(selected) do
-            print("Whitelisted:", value)
-        end
-    end
-})
-```
-
 ## Slider
 
-``` lua
+```lua
 local WalkSpeed = Block:CreateSlider({
     Name = "WalkSpeed",
     Min = 16,
     Max = 500,
     Step = 1,
     Default = 16,
+    Suffix = "", -- Optional suffix such as "%"
     Callback = function(value)
         print("WalkSpeed:", value)
     end
@@ -418,7 +391,7 @@ WalkSpeed:Set(250)
 
 ## Range Slider
 
-``` lua
+```lua
 local DelayRange = Block:CreateRangeSlider({
     Name = "Reaction Delay",
     Min = 0,
@@ -436,10 +409,11 @@ local curMin, curMax = DelayRange:Get()
 
 ## Input
 
-``` lua
+```lua
 local PlayerName = Block:CreateInput({
-    Name = "Player Name",
-    Placeholder = "Enter name...",
+    Name = "Enter player name...",
+    Default = "",
+    ClearTextOnFocus = false, -- Optional (false by default)
     Callback = function(text)
         print("Input:", text)
     end
@@ -450,7 +424,7 @@ PlayerName:SetText("Updated Player!")
 
 ## Keybind
 
-``` lua
+```lua
 local MenuKey = Block:CreateKeybind({
     Name = "Hide Menu Key",
     Default = Enum.KeyCode.RightShift,
@@ -466,7 +440,7 @@ MenuKey:SetKeybind(Enum.KeyCode.X)
 
 ### Single colorpicker
 
-``` lua
+```lua
 local Color = Block:CreateColorpicker({
     Name = "Ambient Color",
     Default = Color3.fromRGB(100, 100, 255),
@@ -480,7 +454,7 @@ Color:SetColor(Color3.fromRGB(100, 255, 100))
 
 ### Multi colorpicker (1–4 colors)
 
-``` lua
+```lua
 -- Using Colors / Defaults / Default table
 local Palette = Block:CreateColorpicker({
     Name = "Chams Palette",
@@ -519,15 +493,21 @@ local c1, c2, c3, c4 = Palette:GetColors()
 
 ## 3D Object
 
-``` lua
+The viewport camera angle is preserved when updating the previewed object via `SetObject` or when the character respawns.
+
+```lua
 local Preview = Block:CreateObject({
     Name = "Character 3D",
     Object = "game.Players.LocalPlayer", -- or another path like "game.Workspace.Part"
     Size = 45,
+    CameraAngle = Vector2.new(-15, 145), -- Pitch and Yaw in degrees (also supports Pitch/Yaw/Angle/Rotation/Zoom/CameraDistance)
     Description = "Hold RMB to rotate the model."
 })
 
 Preview:SetObject(workspace.Part)
+Preview:SetCameraAngle(-10, 180)
+local angle = Preview:GetCameraAngle()
+Preview:SetCameraDistance(8)
 Preview:SetDescription("Updated description")
 Preview:SetSize(60)
 Preview:ResetRotation()
@@ -535,17 +515,17 @@ Preview:ResetRotation()
 
 ## Notifications
 
-``` lua
+```lua
 local Notification = Window:Notify({
     Title = "AxiomUI",
     Description = "This is a notification.",
     Duration = 5,
-    Icon = "118685771787843"
+    Icon = "72296609649861"
 })
 
 Notification:SetTitle("Updated Title")
 Notification:SetDescription("Updated description")
-Notification:SetIcon("rbxassetid://7059346373")
+Notification:SetIcon("rbxassetid://106205298246017")
 Notification:Close()
 ```
 
@@ -553,17 +533,17 @@ Notification:Close()
 
 Create multiple internal variants inside one block:
 
-``` lua
+```lua
 local Combat, Movement = Tab:CreateBlock({
     Side = "Left",
     Variants = {
-        {Name = "Combat", Icon = "118685771787843"},
-        {Name = "Movement", Icon = "7059346373"}
+        {Name = "Combat", Icon = "72296609649861"},
+        {Name = "Movement", Icon = "106205298246017"}
     }
 })
 ```
 
-``` lua
+```lua
 Combat:CreateToggle({
     Name = "Silent Aim",
     Default = true,
@@ -600,13 +580,13 @@ Movement:CreateKeybind({
 
 Three variants work the same way:
 
-``` lua
+```lua
 local ESP, Chams, World = Tab:CreateBlock({
     Side = "Right",
     Variants = {
-        {Name = "ESP", Icon = "7059346373"},
-        {Name = "Chams", Icon = "118685771787843"},
-        {Name = "World", Icon = "7059346373"}
+        {Name = "ESP", Icon = "106205298246017"},
+        {Name = "Chams", Icon = "72296609649861"},
+        {Name = "World", Icon = "106205298246017"}
     }
 })
 
@@ -633,13 +613,13 @@ World:CreateButton({
 The returned component objects can be kept and updated later. A single
 action can change many existing elements without recreating them:
 
-``` lua
+```lua
 UpdateButton:CreateButton({
     Name = "UPDATE ALL ELEMENTS DYNAMICALLY!",
     Callback = function()
         Picture:SetSize(40)
         Picture:SetDescription("Updated picture description.")
-        Picture:SetImage("7059346373")
+        Picture:SetImage("106205298246017")
 
         Button:SetText("New Button Text")
         Button:SetKeybind(Enum.KeyCode.Q)
@@ -669,6 +649,7 @@ UpdateButton:CreateButton({
         WalkSpeed:Set(250)
         DelayRange:Set(1.0, 5.0)
         PlayerName:SetText("Updated Player!")
+        Preview:SetCameraAngle(-20, 135)
         Block:SetTitle("UPDATED BLOCK")
         Tab:SetTitle("Updated Tab!")
     end
@@ -679,7 +660,7 @@ UpdateButton:CreateButton({
 
 ### Watermark
 
-``` lua
+```lua
 Window.Watermark:SetVisible(true)
 Window.Watermark:SetVisible(false)
 Window.Watermark:SetLogo("123456")
@@ -687,27 +668,40 @@ Window.Watermark:SetLogo("123456")
 
 ### Active keybinds HUD
 
-``` lua
+```lua
 Window.Keybinds:SetVisible(true)
 Window.Keybinds:SetVisible(false)
 ```
 
+### Radial menu
+
+Hold `RadialKeybind` (`V` by default, or use the `◎` toggle button on mobile) to open the radial tab wheel and interactive floating block pods.
+
+```lua
+Window:SetRadialEnabled(true)
+Window:SetRadialMenu(false)
+local enabled = Window:IsRadialEnabled()
+
+Window:SetRadialKeybind(Enum.KeyCode.B)
+local radialKey = Window:GetRadialKeybind()
+```
+
 ### UI edit mode
 
-``` lua
+```lua
 Window.ToggleEditMode(true)
 Window.ToggleEditMode(false)
 ```
 
 ### Popups
 
-``` lua
+```lua
 Window.CloseAllPopups()
 ```
 
 ## Complete API Cheat Sheet
 
-``` text
+```text
 Library
 └─ CreateWindow
    ├─ CreateTab
@@ -715,7 +709,6 @@ Library
    │  │  ├─ CreateSection
    │  │  ├─ CreateLabel
    │  │  ├─ CreateButton
-   │  │  ├─ CreateButtonKeybind
    │  │  ├─ CreateToggle
    │  │  ├─ CreateInput
    │  │  ├─ CreateSlider
@@ -729,6 +722,10 @@ Library
    ├─ Notify
    ├─ SetOpenKeybind
    ├─ GetOpenKeybind
+   ├─ SetRadialEnabled / SetRadialMenu
+   ├─ IsRadialEnabled / GetRadialEnabled
+   ├─ SetRadialKeybind
+   ├─ GetRadialKeybind
    ├─ SetThemeOption
    ├─ SetTheme
    ├─ SetHUDTransparency
@@ -743,11 +740,10 @@ Library
 
 ## Component Runtime API
 
-``` text
+```text
 Section       → SetText
 Label         → SetText
-Button        → SetText, SetCallback
-ButtonKeybind → SetText, SetCallback, SetKeybind
+Button        → SetText, SetCallback, SetKeybind
 Toggle        → Set, SetColor, SetColor2, SetColor3, SetColor4, SetColorAt, SetColors, GetColors, SetKeybind
 Input         → SetText
 Slider        → Set
@@ -756,7 +752,7 @@ Dropdown      → SetOptions, Set
 Colorpicker   → SetColor, SetColor2, SetColor3, SetColor4, SetColorAt, SetColors, GetColor, GetColors
 Keybind       → SetKeybind
 Picture       → SetImage, SetSize, SetDescription
-Object        → SetObject, SetDescription, SetSize, ResetRotation
+Object        → SetObject, SetCameraAngle, GetCameraAngle, SetRotation, GetRotation, SetCameraDistance, SetDescription, SetSize, ResetRotation
 Notification  → SetTitle, SetDescription, SetIcon, Close
 Block         → SetTitle
 Tab           → SetTitle
