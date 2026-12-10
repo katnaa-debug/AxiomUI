@@ -33,8 +33,8 @@ local VALID_CHAR_PARTS = {
 	RightUpperLeg = true, RightLowerLeg = true, RightFoot = true
 }
 
-local FIXED_KEYBIND_WIDTH = 34
-local FIXED_TOGGLE_KB_WIDTH = 34
+local FIXED_KEYBIND_WIDTH = 38
+local FIXED_TOGGLE_KB_WIDTH = 38
 
 local shortKeys = {
 	LeftControl = "LC", RightControl = "RC", LeftShift = "LS", RightShift = "RS",
