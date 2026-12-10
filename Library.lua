@@ -1310,7 +1310,7 @@ local function createNotificationSystem(ctx, notifPosition)
 end
 
 local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
-	local wmH = isMobile and 34 or 40
+	local wmH = isMobile and 28 or 32
 
 	local wmHolder = Instance.new("Frame")
 	wmHolder.Name = "WatermarkHolder"
@@ -1352,20 +1352,20 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 	ctx.TrackConnection(wmInner:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncWMSize))
 
 	local wmPadding = Instance.new("UIPadding")
-	wmPadding.PaddingLeft = UDim.new(0, isMobile and 9 or 14)
-	wmPadding.PaddingRight = UDim.new(0, isMobile and 10 or 16)
+	wmPadding.PaddingLeft = UDim.new(0, isMobile and 9 or 12)
+	wmPadding.PaddingRight = UDim.new(0, isMobile and 10 or 14)
 	wmPadding.Parent = wmInner
 
 	local wmLayout = Instance.new("UIListLayout")
 	wmLayout.FillDirection = Enum.FillDirection.Horizontal
 	wmLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	wmLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	wmLayout.Padding = UDim.new(0, isMobile and 7 or 10)
+	wmLayout.Padding = UDim.new(0, isMobile and 7 or 9)
 	wmLayout.Parent = wmInner
 
 	local wmLogo = Instance.new("ImageLabel")
 	wmLogo.Name = "WMLogo"
-	wmLogo.Size = UDim2.new(0, isMobile and 18 or 22, 0, isMobile and 18 or 22)
+	wmLogo.Size = UDim2.new(0, isMobile and 16 or 18, 0, isMobile and 16 or 18)
 	wmLogo.BackgroundTransparency = 1
 	wmLogo.Image = (logoIconId and logoIconId ~= "") and logoIconId or SEARCH_ICON_ID
 	wmLogo.LayoutOrder = 1
@@ -1374,7 +1374,7 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 
 	local function createDiv(order)
 		local div = Instance.new("Frame")
-		div.Size = UDim2.new(0, 1, 0, isMobile and 14 or 18)
+		div.Size = UDim2.new(0, 1, 0, isMobile and 12 or 14)
 		div.BorderSizePixel = 0
 		div.LayoutOrder = order
 		div.Parent = wmInner
@@ -1386,7 +1386,7 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 	wmFps.AutomaticSize = Enum.AutomaticSize.X
 	wmFps.Size = UDim2.new(0, 0, 1, 0)
 	wmFps.BackgroundTransparency = 1
-	wmFps.TextSize = isMobile and 11 or 14
+	wmFps.TextSize = isMobile and 11 or 13
 	wmFps.Text = "60 fps"
 	wmFps.LayoutOrder = 3
 	wmFps.Parent = wmInner
@@ -1398,7 +1398,7 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 	wmPing.AutomaticSize = Enum.AutomaticSize.X
 	wmPing.Size = UDim2.new(0, 0, 1, 0)
 	wmPing.BackgroundTransparency = 1
-	wmPing.TextSize = isMobile and 11 or 14
+	wmPing.TextSize = isMobile and 11 or 13
 	wmPing.Text = "0 ms"
 	wmPing.LayoutOrder = 5
 	wmPing.Parent = wmInner
@@ -1410,7 +1410,7 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 	wmUser.AutomaticSize = Enum.AutomaticSize.X
 	wmUser.Size = UDim2.new(0, 0, 1, 0)
 	wmUser.BackgroundTransparency = 1
-	wmUser.TextSize = isMobile and 11 or 14
+	wmUser.TextSize = isMobile and 11 or 13
 	wmUser.Text = LP.DisplayName
 	wmUser.LayoutOrder = 7
 	wmUser.Parent = wmInner
@@ -1466,45 +1466,107 @@ local function createWatermarkSystem(ctx, watermarkEnabled, logoIconId)
 		end
 	end))
 
+	local cachedDataPing, cachedPerfPing
+	local function getPingMs()
+		local pingVal = 0
+		pcall(function()
+			if not cachedDataPing or not cachedDataPing.Parent then
+				local netStats = StatsService:FindFirstChild("Network")
+				local ssi = netStats and netStats:FindFirstChild("ServerStatsItem")
+				cachedDataPing = ssi and ssi:FindFirstChild("Data Ping") or nil
+			end
+			if cachedDataPing then
+				pingVal = math.round(cachedDataPing:GetValue())
+			end
+			if pingVal == 0 then
+				if not cachedPerfPing or not cachedPerfPing.Parent then
+					local perf = StatsService:FindFirstChild("PerformanceStats")
+					cachedPerfPing = perf and perf:FindFirstChild("Ping") or nil
+				end
+				if cachedPerfPing then
+					pingVal = math.round(cachedPerfPing:GetValue())
+				end
+			end
+			if pingVal == 0 then
+				local rawPing = LP:GetNetworkPing()
+				if rawPing and rawPing > 0 then
+					pingVal = math.round(rawPing * 2000)
+				end
+			end
+		end)
+		return pingVal
+	end
+
+	local UPDATE_INTERVAL = 2.0
+	local TRANSITION_TIME = 0.8
+	local CURVE_POWER = 5
+
 	local fpsFrames, fpsElapsed = 0, 0
-	ctx.TrackConnection(RS.RenderStepped:Connect(function(dt)
-		if not wmHolder.Visible then
-			fpsFrames, fpsElapsed = 0, 0
+	local curFps, startFps, targetFps = 60, 60, 60
+	local curPing, startPing, targetPing = 0, 0, 0
+	local animElapsed = 0
+	local animActive = false
+
+	local statConn
+	statConn = ctx.TrackConnection(RS.RenderStepped:Connect(function(dt)
+		if not wmHolder.Parent then
+			if statConn then statConn:Disconnect(); statConn = nil end
 			return
 		end
+		if not wmHolder.Visible then
+			fpsFrames, fpsElapsed = 0, 0
+			animActive = false
+			return
+		end
+
 		fpsFrames = fpsFrames + 1
 		fpsElapsed = fpsElapsed + dt
-		if fpsElapsed >= 0.5 then
-			wmFps.Text = tostring(math.round(fpsFrames / fpsElapsed)) .. " fps"
-			fpsFrames, fpsElapsed = 0, 0
-		end
-	end))
 
-	task.spawn(function()
-		while wmHolder.Parent do
-			task.wait(2.0)
-			if not wmHolder.Parent then break end
-			if wmHolder.Visible then
-				local pingVal = 0
-				pcall(function()
-					local netStats = StatsService:FindFirstChild("Network")
-					if netStats and netStats:FindFirstChild("ServerStatsItem") then
-						local pingItem = netStats.ServerStatsItem:FindFirstChild("Data Ping")
-						if pingItem then pingVal = math.round(pingItem:GetValue()) end
-					end
-					if pingVal == 0 then
-						local perf = StatsService:FindFirstChild("PerformanceStats")
-						if perf and perf:FindFirstChild("Ping") then pingVal = math.round(perf.Ping:GetValue()) end
-					end
-					if pingVal == 0 then
-						local rawPing = LP:GetNetworkPing()
-						if rawPing and rawPing > 0 then pingVal = math.round(rawPing * 2000) end
-					end
-				end)
-				wmPing.Text = tostring(pingVal) .. " ms"
+		if fpsElapsed >= UPDATE_INTERVAL then
+			local newFps = math.round(fpsFrames / fpsElapsed)
+			local newPing = getPingMs()
+			fpsFrames, fpsElapsed = 0, 0
+
+			if newFps ~= targetFps or newPing ~= targetPing then
+				startFps, targetFps = curFps, newFps
+				startPing, targetPing = curPing, newPing
+				animElapsed = 0
+				animActive = true
 			end
 		end
-	end)
+
+		if animActive then
+			animElapsed = animElapsed + dt
+			local t = animElapsed / TRANSITION_TIME
+			if t >= 1 then
+				t = 1
+				animActive = false
+			end
+
+			local ease
+			if t < 0.5 then
+				ease = (2 ^ (CURVE_POWER - 1)) * (t ^ CURVE_POWER)
+			else
+				ease = 1 - ((-2 * t + 2) ^ CURVE_POWER) * 0.5
+			end
+
+			if targetFps ~= curFps then
+				local nextFps = math.round(startFps + (targetFps - startFps) * ease)
+				if nextFps ~= curFps then
+					curFps = nextFps
+					wmFps.Text = curFps .. " fps"
+				end
+			end
+
+			if targetPing ~= curPing then
+				local nextPing = math.round(startPing + (targetPing - startPing) * ease)
+				if nextPing ~= curPing then
+					curPing = nextPing
+					wmPing.Text = curPing .. " ms"
+				end
+			end
+		end
+	end))
 
 	ctx.GetWatermarkPos = function()
 		return { wmTargetPos.X.Scale, wmTargetPos.X.Offset, wmTargetPos.Y.Scale, wmTargetPos.Y.Offset }
