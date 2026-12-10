@@ -1,10 +1,10 @@
-
 local TS = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local CAS = game:GetService("ContextActionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local RS = game:GetService("RunService")
+local GuiService = game:GetService("GuiService")
 local LP = Players.LocalPlayer
 local TextService = game:GetService("TextService")
 local HttpService = game:GetService("HttpService")
@@ -18,8 +18,10 @@ local T_BACK = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.O
 local T_SLIDER = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local T_EDIT = TweenInfo.new(0.32, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 
-local SEARCH_ICON_ID = "rbxassetid://118685771787843"
-local SETTINGS_ICON_ID = "rbxassetid://7059346373"
+local SEARCH_ICON_ID = "rbxassetid://72296609649861"
+local SETTINGS_ICON_ID = "rbxassetid://106205298246017"
+local CHEVRON_DOWN_ICON_ID = "rbxassetid://71457658246709"
+local CHECK_ICON_ID = "rbxassetid://86817768619372"
 
 local VALID_CHAR_PARTS = {
 	HumanoidRootPart = true, Head = true, Torso = true,
@@ -77,15 +79,19 @@ local THEME_DEFAULTS = {
 	BackgroundImage = "",
 	TogglePosition = "Right",
 	InternalOutlines = "Off",
-	ElementStyle = 1,
 	TopbarAlign = "Right",
 	MainOutlineEnabled = false,
 	DoubleOutline = false,
 	CloseAnimation = 1,
-	OpenCloseAnimation = true,
-	AutoDropdownWidth = false,
-	IndependentScroll = false
+	OpenCloseAnimation = true
 }
+
+local function safeClamp(val, minV, maxV)
+	if minV > maxV then
+		return (minV + maxV) * 0.5
+	end
+	return math.clamp(val, minV, maxV)
+end
 
 local function getFS()
 	local g = (getgenv and getgenv()) or _G or {}
@@ -267,7 +273,7 @@ local function getShortKey(keyObj)
 end
 
 local function syncKeyBoxWidth(box, btn, height)
-	local w = math.max(30, math.ceil(TextService:GetTextSize(btn.Text, btn.TextSize, btn.Font, Vector2.new(500, 100)).X) + 14)
+	local w = math.max(28, math.ceil(TextService:GetTextSize(btn.Text, btn.TextSize, btn.Font, Vector2.new(500, 100)).X) + 12)
 	box.Size = UDim2.new(0, w, 0, height)
 	return w
 end
@@ -400,20 +406,35 @@ local function createThemeSystem(ctx)
 		ctx.PlayTween(obj, tweenInfo or T_FAST, { [prop] = targetVal })
 	end
 
+	local function deriveHoverColor(c, amount)
+		local lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+		if lum > 0.65 then
+			return c:Lerp(Color3.new(0, 0, 0), amount or 0.08)
+		else
+			return c:Lerp(Color3.new(1, 1, 1), amount or 0.05)
+		end
+	end
+
 	function ctx.UpdateTheme(themeKey, value)
 		THEME[themeKey] = value
 		local list = themeBindings[themeKey]
-		if not list then return end
-		for i = #list, 1, -1 do
-			local entry = list[i]
-			local obj = entry.obj
-			local prop = entry.prop
-			local map = obj and activeProps[obj]
-			if not obj or not map or map[prop] ~= themeKey then
-				table.remove(list, i)
-			else
-				setProp(obj, themeKey, prop)
+		if list then
+			for i = #list, 1, -1 do
+				local entry = list[i]
+				local obj = entry.obj
+				local prop = entry.prop
+				local map = obj and activeProps[obj]
+				if not obj or not map or map[prop] ~= themeKey then
+					table.remove(list, i)
+				else
+					setProp(obj, themeKey, prop)
+				end
 			end
+		end
+		if themeKey == "Element" then
+			ctx.UpdateTheme("ElementHover", deriveHoverColor(value, 0.05))
+		elseif themeKey == "Card" then
+			ctx.UpdateTheme("CardHover", deriveHoverColor(value, 0.05))
 		end
 	end
 
@@ -441,6 +462,9 @@ local function createThemeSystem(ctx)
 				local r = (radius == 0 and off > 0) and 0 or math.max(0, radius + off)
 				item.corner.CornerRadius = UDim.new(0, r)
 			end
+		end
+		if kind == "Main" and ctx.OnMainRadiusChanged then
+			ctx.OnMainRadiusChanged(radius)
 		end
 	end
 
@@ -571,7 +595,7 @@ local function createThemeSystem(ctx)
 				table.remove(strokeRegistry.Block, i)
 			else
 				local blockFrame = s.Parent
-				if not (blockFrame and blockFrame:GetAttribute("IsDetached")) then
+				if not (blockFrame and (blockFrame:GetAttribute("IsDetached") or blockFrame:GetAttribute("IsInRadial"))) then
 					s.Enabled = showBlocks
 				end
 			end
@@ -614,9 +638,8 @@ local function createThemeSystem(ctx)
 
 	function ctx.UpdateTogglePosition(posMode)
 		THEME.TogglePosition = posMode
-		local isCompact = (THEME.ElementStyle == 3 or THEME.ElementStyle == 4)
-		local edge = isCompact and 5 or 7
-		local boxSize = isCompact and 18 or 24
+		local edge = 4
+		local boxSize = 16
 		for i = #layoutBindings.ToggleBox, 1, -1 do
 			local tb = layoutBindings.ToggleBox[i]
 			if not tb or not tb.Parent then
@@ -637,8 +660,8 @@ local function createThemeSystem(ctx)
 				lbl.Position = UDim2.new(0, edge + boxSize + 7, 0, 0)
 				lbl.Size = UDim2.new(1, -(edge + boxSize + 15), 1, 0)
 			else
-				lbl.Position = UDim2.new(0, 15, 0, 0)
-				lbl.Size = UDim2.new(1, -60, 1, 0)
+				lbl.Position = UDim2.new(0, 12, 0, 0)
+				lbl.Size = UDim2.new(1, -(edge + boxSize + 18), 1, 0)
 			end
 		end
 		for i = #layoutBindings.ComboToggle, 1, -1 do
@@ -682,31 +705,6 @@ local function createThemeSystem(ctx)
 		end
 	end
 
-	function ctx.UpdateAutoDropdownWidth(enabled)
-		THEME.AutoDropdownWidth = (enabled == true)
-		if ctx.Window and ctx.Window._dropdownAutoCallbacks then
-			for _, cb in ipairs(ctx.Window._dropdownAutoCallbacks) do
-				cb()
-			end
-		end
-	end
-
-	function ctx.UpdateIndependentScroll(enabled)
-		THEME.IndependentScroll = (enabled == true)
-		if ctx.Window and ctx.Window._columnScrollCallbacks then
-			for _, cb in ipairs(ctx.Window._columnScrollCallbacks) do
-				cb()
-			end
-		end
-		if ctx.Window and ctx.Window.CurrentTab then
-			ctx.Window.CurrentTab._needsSync = true
-			ctx.Window.CurrentTab:_flushSync()
-		end
-		if ctx.SyncOpenPopups then
-			ctx.SyncOpenPopups()
-		end
-	end
-
 	function ctx.CleanupThemeSystem()
 		table.clear(themeBindings)
 		table.clear(doubleOutlines)
@@ -742,6 +740,11 @@ local function createInputController(ctx)
 	end))
 
 	ctx.TrackConnection(UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == ctx.RadialKeybind then
+			if ctx.SetRadialHeld then
+				ctx.SetRadialHeld(false)
+			end
+		end
 		if dragHandler and (input.UserInputType == dragEndType or input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
 			if dragEndType == Enum.UserInputType.MouseButton2 and input.UserInputType ~= Enum.UserInputType.MouseButton2 then
 				return
@@ -751,6 +754,12 @@ local function createInputController(ctx)
 			dragEndHandler = nil
 			dragEndType = nil
 			if cb then cb(input) end
+		end
+	end))
+
+	ctx.TrackConnection(UIS.WindowFocusReleased:Connect(function()
+		if ctx.SetRadialHeld then
+			ctx.SetRadialHeld(false)
 		end
 	end))
 
@@ -766,6 +775,13 @@ local function createInputController(ctx)
 
 		if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == ctx.OpenKeybind and not UIS:GetFocusedTextBox() then
 			ctx.ToggleUI()
+			return
+		end
+
+		if ctx.RadialEnabled and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == ctx.RadialKeybind and ctx.RadialKeybind ~= Enum.KeyCode.Unknown and not UIS:GetFocusedTextBox() then
+			if ctx.SetRadialHeld then
+				ctx.SetRadialHeld(true)
+			end
 			return
 		end
 
@@ -806,6 +822,17 @@ local function createPopupController(ctx)
 		return pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
 	end
 
+	local function isAncestryVisible(obj)
+		local cur = obj
+		while cur and cur ~= ctx.screenGui do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur == ctx.screenGui
+	end
+
 	function ctx.NextPopupZIndex()
 		zCounter = zCounter + 20
 		return zCounter
@@ -814,6 +841,7 @@ local function createPopupController(ctx)
 	function ctx.IsAnchorVisible(rec)
 		local anchor = rec.Anchor
 		if not anchor or not anchor.Parent then return false end
+		if not isAncestryVisible(anchor) then return false end
 		if rec.IsInEditor then
 			return ctx.EditorPanel ~= nil and ctx.EditorPanel.Visible
 		end
@@ -1052,7 +1080,6 @@ local function createNotificationSystem(ctx, notifPosition)
 		local nContent = notifConfig.Description or notifConfig.Content or ""
 		local nDuration = notifConfig.Duration or 5
 		local nIcon = parseAsset(notifConfig.Icon)
-		local isCompact = (THEME.ElementStyle == 3 or THEME.ElementStyle == 4)
 		notifCount = notifCount + 1
 
 		local notifWrapper = Instance.new("Frame")
@@ -1092,15 +1119,15 @@ local function createNotificationSystem(ctx, notifPosition)
 		ctx.TrackConnection(notifInner:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncNotifH))
 
 		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0, isCompact and 10 or 15)
-		pad.PaddingBottom = UDim.new(0, isCompact and 10 or 15)
-		pad.PaddingLeft = UDim.new(0, isCompact and 11 or 15)
-		pad.PaddingRight = UDim.new(0, isCompact and 11 or 15)
+		pad.PaddingTop = UDim.new(0, 10)
+		pad.PaddingBottom = UDim.new(0, 10)
+		pad.PaddingLeft = UDim.new(0, 11)
+		pad.PaddingRight = UDim.new(0, 11)
 		pad.Parent = notifInner
 
 		local layout = Instance.new("UIListLayout")
 		layout.FillDirection = Enum.FillDirection.Vertical
-		layout.Padding = UDim.new(0, isCompact and 8 or 12)
+		layout.Padding = UDim.new(0, 8)
 		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.Parent = notifInner
 
@@ -1114,12 +1141,12 @@ local function createNotificationSystem(ctx, notifPosition)
 		local topLayout = Instance.new("UIListLayout")
 		topLayout.FillDirection = Enum.FillDirection.Horizontal
 		topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-		topLayout.Padding = UDim.new(0, isCompact and 9 or 12)
+		topLayout.Padding = UDim.new(0, 9)
 		topLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		topLayout.Parent = topContent
 
 		local hasIcon = (nIcon and nIcon ~= "")
-		local iconSize = isCompact and 28 or 36
+		local iconSize = 28
 		local iconImg
 		if hasIcon then
 			iconImg = Instance.new("ImageLabel")
@@ -1133,7 +1160,7 @@ local function createNotificationSystem(ctx, notifPosition)
 
 		local txtFrame = Instance.new("Frame")
 		txtFrame.BackgroundTransparency = 1
-		txtFrame.Size = UDim2.new(1, hasIcon and -(iconSize + (isCompact and 9 or 12)) or 0, 0, 0)
+		txtFrame.Size = UDim2.new(1, hasIcon and -(iconSize + 9) or 0, 0, 0)
 		txtFrame.AutomaticSize = Enum.AutomaticSize.Y
 		txtFrame.LayoutOrder = isLeft and 1 or 2
 		txtFrame.Parent = topContent
@@ -1149,7 +1176,7 @@ local function createNotificationSystem(ctx, notifPosition)
 		titleLbl.AutomaticSize = Enum.AutomaticSize.Y
 		titleLbl.TextWrapped = true
 		titleLbl.TextXAlignment = isLeft and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
-		titleLbl.TextSize = isCompact and 13 or 15
+		titleLbl.TextSize = 13
 		titleLbl.Text = nTitle
 		titleLbl.Parent = txtFrame
 		ctx.ApplyTheme(titleLbl, "Text", "TextColor3")
@@ -1161,21 +1188,21 @@ local function createNotificationSystem(ctx, notifPosition)
 		descLbl.AutomaticSize = Enum.AutomaticSize.Y
 		descLbl.TextWrapped = true
 		descLbl.TextXAlignment = isLeft and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
-		descLbl.TextSize = isCompact and 11 or 13
+		descLbl.TextSize = 11
 		descLbl.Text = nContent
 		descLbl.Parent = txtFrame
 		ctx.ApplyTheme(descLbl, "TextMuted", "TextColor3")
 		ctx.ApplyTheme(descLbl, "SubtextFont", "Font")
 
 		local bottomContainer = Instance.new("Frame")
-		bottomContainer.Size = UDim2.new(1, 0, 0, isCompact and 16 or 20)
+		bottomContainer.Size = UDim2.new(1, 0, 0, 16)
 		bottomContainer.BackgroundTransparency = 1
 		bottomContainer.LayoutOrder = 2
 		bottomContainer.Parent = notifInner
 
-		local badgeW = isCompact and 36 or 40
+		local badgeW = 36
 		local track = Instance.new("Frame")
-		track.Size = UDim2.new(1, -(badgeW + 8), 0, isCompact and 3 or 4)
+		track.Size = UDim2.new(1, -(badgeW + 8), 0, 3)
 		track.AnchorPoint = Vector2.new(0, 0.5)
 		track.Position = UDim2.new(0, 0, 0.5, 0)
 		track.BorderSizePixel = 0
@@ -1220,7 +1247,7 @@ local function createNotificationSystem(ctx, notifPosition)
 		timeLabel.Size = UDim2.new(1, 0, 1, 0)
 		timeLabel.Position = UDim2.new(0, 0, 0, -1)
 		timeLabel.BackgroundTransparency = 1
-		timeLabel.TextSize = isCompact and 10 or 11
+		timeLabel.TextSize = 10
 		timeLabel.TextXAlignment = Enum.TextXAlignment.Center
 		timeLabel.Text = string.format("%.1fs", nDuration)
 		timeLabel.Parent = timeBadge
@@ -1679,7 +1706,7 @@ local function createKeybindsHUD(ctx, keybindsEnabled)
 				local screenW = ctx.screenGui.AbsoluteSize.X
 				local screenH = ctx.screenGui.AbsoluteSize.Y
 				kbDockSide = (endInput.Position.X < screenW / 2) and "Left" or "Right"
-				kbOffsetY = math.clamp(kbTargetPos.Y.Offset, -screenH / 2 + 60, screenH / 2 - 60)
+				kbOffsetY = safeClamp(kbTargetPos.Y.Offset, -screenH / 2 + 60, screenH / 2 - 60)
 				UpdateKBDocking()
 				startKBLoop()
 			end)
@@ -1973,32 +2000,32 @@ local function createEditModeSystem(ctx)
 	ctx.ApplyTheme(themeScroll, "Outlines", "ScrollBarImageColor3")
 
 	local themePad = Instance.new("UIPadding")
-	themePad.PaddingTop, themePad.PaddingBottom = UDim.new(0, 12), UDim.new(0, 12)
-	themePad.PaddingLeft, themePad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+	themePad.PaddingTop, themePad.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
+	themePad.PaddingLeft, themePad.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
 	themePad.Parent = themeScroll
 
 	local themeLayout = Instance.new("UIListLayout")
 	themeLayout.FillDirection = Enum.FillDirection.Horizontal
-	themeLayout.Padding = UDim.new(0, 12)
+	themeLayout.Padding = UDim.new(0, 8)
 	themeLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	themeLayout.Parent = themeScroll
 
 	local themeLeft = Instance.new("Frame")
-	themeLeft.Size = UDim2.new(0.5, -6, 0, 0)
+	themeLeft.Size = UDim2.new(0.5, -4, 0, 0)
 	themeLeft.AutomaticSize = Enum.AutomaticSize.Y
 	themeLeft.BackgroundTransparency = 1
 	themeLeft.Parent = themeScroll
 	local tlLayout = Instance.new("UIListLayout")
-	tlLayout.Padding = UDim.new(0, 12)
+	tlLayout.Padding = UDim.new(0, 8)
 	tlLayout.Parent = themeLeft
 
 	local themeRight = Instance.new("Frame")
-	themeRight.Size = UDim2.new(0.5, -6, 0, 0)
+	themeRight.Size = UDim2.new(0.5, -4, 0, 0)
 	themeRight.AutomaticSize = Enum.AutomaticSize.Y
 	themeRight.BackgroundTransparency = 1
 	themeRight.Parent = themeScroll
 	local trLayout = Instance.new("UIListLayout")
-	trLayout.Padding = UDim.new(0, 12)
+	trLayout.Padding = UDim.new(0, 8)
 	trLayout.Parent = themeRight
 
 	local function snapEditorLeft(animate)
@@ -2007,7 +2034,7 @@ local function createEditModeSystem(ctx)
 		local scale = isMobile and 0.65 or 1
 		if sw > 0 and sh > 0 then
 			local panelW = math.min(560, (sw - 40) / scale)
-			local panelH = math.clamp((sh - 60) / scale, 340, 560)
+			local panelH = safeClamp((sh - 60) / scale, 340, 560)
 			editorPanel.Size = UDim2.new(0, panelW, 0, panelH)
 		end
 		local dest = UDim2.new(0, 20, 0.5, 0)
@@ -2062,28 +2089,15 @@ local function createEditModeSystem(ctx)
 		end
 	end))
 
-	table.insert(ctx.Window._styleCallbacks, function(style)
-		if style == 3 or style == 4 then
-			themePad.PaddingTop, themePad.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
-			themePad.PaddingLeft, themePad.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
-			themeLayout.Padding = UDim.new(0, 8)
-			tlLayout.Padding = UDim.new(0, 8)
-			trLayout.Padding = UDim.new(0, 8)
-		else
-			themePad.PaddingTop, themePad.PaddingBottom = UDim.new(0, 12), UDim.new(0, 12)
-			themePad.PaddingLeft, themePad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
-			themeLayout.Padding = UDim.new(0, 12)
-			tlLayout.Padding = UDim.new(0, 12)
-			trLayout.Padding = UDim.new(0, 12)
-		end
-	end)
-
 	ctx.EditorSyncCallbacks = {}
 
 	local editModeLoop = nil
 	local function setEditMode(state)
 		ctx.Window.IsEditMode = state
 		if state then
+			if ctx.ForceCloseRadial then
+				ctx.ForceCloseRadial(false)
+			end
 			if not editModeLoop then
 				editModeLoop = RS.RenderStepped:Connect(function()
 					UIS.MouseIconEnabled = true
@@ -2135,6 +2149,1542 @@ local function createEditModeSystem(ctx)
 	ctx.ThemeEditorLeft = themeLeft
 	ctx.ThemeEditorRight = themeRight
 	ctx.EditorPanelStroke = panelStroke
+end
+
+local function createRadialMenuSystem(ctx, windowTitle, logoIconId)
+	local THEME = ctx.THEME
+	local radialScaleVal = isMobile and 0.65 or 1
+
+	local radialBackdrop = Instance.new("TextButton")
+	radialBackdrop.Name = "RadialMenuBackdrop"
+	radialBackdrop.Position = UDim2.new(0, -20, 0, -100)
+	radialBackdrop.Size = UDim2.new(1, 40, 1, 200)
+	radialBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	radialBackdrop.BackgroundTransparency = 1
+	radialBackdrop.BorderSizePixel = 0
+	radialBackdrop.Text = ""
+	radialBackdrop.AutoButtonColor = false
+	radialBackdrop.Active = false
+	radialBackdrop.Modal = false
+	radialBackdrop.Visible = false
+	radialBackdrop.ZIndex = 50000
+	radialBackdrop.Parent = ctx.screenGui
+
+	local radialBlur = Instance.new("BlurEffect")
+	radialBlur.Name = "UI_RadialMenu_Blur"
+	radialBlur.Size = 0
+	radialBlur.Enabled = false
+	radialBlur.Parent = Lighting
+	ctx.RadialBlur = radialBlur
+
+	local radialRoot = Instance.new("Frame")
+	radialRoot.Name = "RadialMenuRoot"
+	radialRoot.Size = UDim2.fromScale(1, 1)
+	radialRoot.Position = UDim2.fromScale(0, 0)
+	radialRoot.BackgroundTransparency = 1
+	radialRoot.BorderSizePixel = 0
+	radialRoot.Visible = false
+	radialRoot.ZIndex = 50001
+	radialRoot.Parent = ctx.screenGui
+
+	local rootScale = Instance.new("UIScale")
+	rootScale.Scale = radialScaleVal
+	rootScale.Parent = radialRoot
+
+	local wheelLayer = Instance.new("Frame")
+	wheelLayer.Name = "WheelLayer"
+	wheelLayer.Size = UDim2.fromScale(1, 1)
+	wheelLayer.BackgroundTransparency = 1
+	wheelLayer.ZIndex = 50005
+	wheelLayer.Parent = radialRoot
+
+	local wheelLinesFolder = Instance.new("Frame")
+	wheelLinesFolder.Name = "WheelLines"
+	wheelLinesFolder.Size = UDim2.fromScale(1, 1)
+	wheelLinesFolder.BackgroundTransparency = 1
+	wheelLinesFolder.ZIndex = 50006
+	wheelLinesFolder.Parent = wheelLayer
+
+	local wheelCenterHolder = Instance.new("Frame")
+	wheelCenterHolder.Name = "WheelCenter"
+	wheelCenterHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	wheelCenterHolder.Position = UDim2.fromScale(0.5, 0.5)
+	wheelCenterHolder.Size = UDim2.fromOffset(108, 108)
+	wheelCenterHolder.BackgroundTransparency = 1
+	wheelCenterHolder.ZIndex = 50008
+	wheelCenterHolder.Parent = wheelLayer
+
+	local wheelCenterScale = Instance.new("UIScale")
+	wheelCenterScale.Scale = 1
+	wheelCenterScale.Parent = wheelCenterHolder
+
+	local wheelCenterRing = Instance.new("Frame")
+	wheelCenterRing.Size = UDim2.fromScale(1, 1)
+	wheelCenterRing.BorderSizePixel = 0
+	wheelCenterRing.ZIndex = 50008
+	wheelCenterRing.Parent = wheelCenterHolder
+	ctx.ApplyTheme(wheelCenterRing, "Background", "BackgroundColor3")
+	local wcCorner = Instance.new("UICorner")
+	wcCorner.CornerRadius = UDim.new(1, 0)
+	wcCorner.Parent = wheelCenterRing
+
+	local wcStroke = Instance.new("UIStroke")
+	wcStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	wcStroke.Thickness = 1
+	wcStroke.Parent = wheelCenterRing
+	ctx.ApplyTheme(wcStroke, "Outlines", "Color")
+	ctx.AttachDoubleOutline(wheelCenterRing, wcStroke, nil, 999)
+
+	local wcTitle = Instance.new("TextLabel")
+	wcTitle.Size = UDim2.new(1, -18, 0, 20)
+	wcTitle.Position = UDim2.new(0.5, 0, 0.5, -13)
+	wcTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+	wcTitle.BackgroundTransparency = 1
+	wcTitle.TextSize = 13
+	wcTitle.Text = windowTitle or "Menu"
+	wcTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	wcTitle.ZIndex = 50009
+	wcTitle.Parent = wheelCenterRing
+	ctx.ApplyTheme(wcTitle, "Text", "TextColor3")
+	ctx.ApplyTheme(wcTitle, "TextFont", "Font")
+
+	local wcSubPill = Instance.new("Frame")
+	wcSubPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	wcSubPill.Position = UDim2.new(0.5, 0, 0.5, 13)
+	wcSubPill.AutomaticSize = Enum.AutomaticSize.X
+	wcSubPill.Size = UDim2.new(0, 0, 0, 18)
+	wcSubPill.BorderSizePixel = 0
+	wcSubPill.ZIndex = 50009
+	wcSubPill.Parent = wheelCenterRing
+	ctx.ApplyTheme(wcSubPill, "Input", "BackgroundColor3")
+	local wcSubC = Instance.new("UICorner")
+	wcSubC.Parent = wcSubPill
+	ctx.RegisterCorner(wcSubC, "Element")
+	local wcSubStroke = Instance.new("UIStroke")
+	wcSubStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	wcSubStroke.Thickness = 1
+	wcSubStroke.Parent = wcSubPill
+	ctx.ApplyTheme(wcSubStroke, "Outlines", "Color")
+	local wcSubPad = Instance.new("UIPadding")
+	wcSubPad.PaddingLeft, wcSubPad.PaddingRight = UDim.new(0, 7), UDim.new(0, 7)
+	wcSubPad.Parent = wcSubPill
+
+	local wcSub = Instance.new("TextLabel")
+	wcSub.AutomaticSize = Enum.AutomaticSize.X
+	wcSub.Size = UDim2.new(0, 0, 1, 0)
+	wcSub.BackgroundTransparency = 1
+	wcSub.TextSize = 10
+	wcSub.Text = "Select Tab"
+	wcSub.TextTruncate = Enum.TextTruncate.AtEnd
+	wcSub.ZIndex = 50010
+	wcSub.Parent = wcSubPill
+	ctx.ApplyTheme(wcSub, "TextMuted", "TextColor3")
+	ctx.ApplyTheme(wcSub, "SubtextFont", "Font")
+
+	local wheelNodesFolder = Instance.new("Frame")
+	wheelNodesFolder.Name = "WheelNodes"
+	wheelNodesFolder.Size = UDim2.fromScale(1, 1)
+	wheelNodesFolder.BackgroundTransparency = 1
+	wheelNodesFolder.ZIndex = 50010
+	wheelNodesFolder.Parent = wheelLayer
+
+	local cursorDot = Instance.new("Frame")
+	cursorDot.Name = "CursorOriginDot"
+	cursorDot.Size = UDim2.fromOffset(8, 8)
+	cursorDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	cursorDot.BorderSizePixel = 0
+	cursorDot.ZIndex = 50025
+	cursorDot.Parent = wheelLayer
+	ctx.ApplyTheme(cursorDot, "Accent", "BackgroundColor3")
+	local cdCorner = Instance.new("UICorner")
+	cdCorner.CornerRadius = UDim.new(1, 0)
+	cdCorner.Parent = cursorDot
+
+	local cdRing = Instance.new("Frame")
+	cdRing.Size = UDim2.fromOffset(16, 16)
+	cdRing.Position = UDim2.fromScale(0.5, 0.5)
+	cdRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	cdRing.BackgroundTransparency = 1
+	cdRing.ZIndex = 50024
+	cdRing.Parent = cursorDot
+	local cdrC = Instance.new("UICorner")
+	cdrC.CornerRadius = UDim.new(1, 0)
+	cdrC.Parent = cdRing
+	local cursorRingStroke = Instance.new("UIStroke")
+	cursorRingStroke.Thickness = 1
+	cursorRingStroke.Parent = cdRing
+	ctx.ApplyTheme(cursorRingStroke, "Accent", "Color")
+
+	local tabViewLayer = Instance.new("Frame")
+	tabViewLayer.Name = "TabViewLayer"
+	tabViewLayer.Size = UDim2.fromScale(1, 1)
+	tabViewLayer.BackgroundTransparency = 1
+	tabViewLayer.Visible = false
+	tabViewLayer.ZIndex = 50015
+	tabViewLayer.Parent = radialRoot
+
+	local tabLinesFolder = Instance.new("Frame")
+	tabLinesFolder.Name = "TabConnectorLines"
+	tabLinesFolder.Size = UDim2.fromScale(1, 1)
+	tabLinesFolder.BackgroundTransparency = 1
+	tabLinesFolder.ZIndex = 50016
+	tabLinesFolder.Parent = tabViewLayer
+
+	local tabPodsFolder = Instance.new("Frame")
+	tabPodsFolder.Name = "TabPods"
+	tabPodsFolder.Size = UDim2.fromScale(1, 1)
+	tabPodsFolder.BackgroundTransparency = 1
+	tabPodsFolder.ZIndex = 50020
+	tabPodsFolder.Parent = tabViewLayer
+
+	local function makeWingScroll(name)
+		local sf = Instance.new("ScrollingFrame")
+		sf.Name = name
+		sf.BackgroundTransparency = 1
+		sf.BorderSizePixel = 0
+		sf.ScrollBarThickness = 2
+		sf.ScrollingDirection = Enum.ScrollingDirection.Y
+		sf.ClipsDescendants = true
+		sf.CanvasSize = UDim2.new(0, 0, 0, 0)
+		sf.AutomaticCanvasSize = Enum.AutomaticSize.None
+		sf.Visible = false
+		sf.ZIndex = 50020
+		sf.Parent = tabPodsFolder
+		ctx.ApplyTheme(sf, "Outlines", "ScrollBarImageColor3")
+		return sf
+	end
+
+	local wingLeftScroll = makeWingScroll("WingLeftScroll")
+	local wingRightScroll = makeWingScroll("WingRightScroll")
+	local wingCenterScroll = makeWingScroll("WingCenterScroll")
+
+	local hubHolder = Instance.new("Frame")
+	hubHolder.Name = "RadialReturnHub"
+	hubHolder.Size = UDim2.fromOffset(86, 86)
+	hubHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	hubHolder.Position = UDim2.fromScale(0.5, 0.5)
+	hubHolder.BackgroundTransparency = 1
+	hubHolder.ZIndex = 50035
+	hubHolder.Parent = tabViewLayer
+
+	local hubScale = Instance.new("UIScale")
+	hubScale.Scale = 1
+	hubScale.Parent = hubHolder
+
+	local hubButton = Instance.new("TextButton")
+	hubButton.Name = "HubBackButton"
+	hubButton.Size = UDim2.fromScale(1, 1)
+	hubButton.AutoButtonColor = false
+	hubButton.Text = ""
+	hubButton.BorderSizePixel = 0
+	hubButton.ZIndex = 50036
+	hubButton.Parent = hubHolder
+	ctx.ApplyTheme(hubButton, "Background", "BackgroundColor3")
+	ctx.TrackClickGuard(hubButton)
+
+	local hubCorner = Instance.new("UICorner")
+	hubCorner.CornerRadius = UDim.new(1, 0)
+	hubCorner.Parent = hubButton
+
+	local hubStroke = Instance.new("UIStroke")
+	hubStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	hubStroke.Thickness = 1
+	hubStroke.Parent = hubButton
+	ctx.ApplyTheme(hubStroke, "Outlines", "Color")
+	ctx.AttachDoubleOutline(hubButton, hubStroke, nil, 999)
+
+	local hubIcon = Instance.new("ImageLabel")
+	hubIcon.Size = UDim2.fromOffset(26, 26)
+	hubIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	hubIcon.Position = UDim2.new(0.5, 0, 0.5, -10)
+	hubIcon.BackgroundTransparency = 1
+	hubIcon.ZIndex = 50038
+	hubIcon.Parent = hubButton
+	ctx.ApplyTheme(hubIcon, "Text", "ImageColor3")
+
+	local hubLetter = Instance.new("TextLabel")
+	hubLetter.Size = UDim2.fromOffset(26, 26)
+	hubLetter.AnchorPoint = Vector2.new(0.5, 0.5)
+	hubLetter.Position = UDim2.new(0.5, 0, 0.5, -10)
+	hubLetter.BackgroundTransparency = 1
+	hubLetter.TextSize = 20
+	hubLetter.Text = "T"
+	hubLetter.Visible = false
+	hubLetter.ZIndex = 50038
+	hubLetter.Parent = hubButton
+	ctx.ApplyTheme(hubLetter, "Text", "TextColor3")
+	ctx.ApplyTheme(hubLetter, "TextFont", "Font")
+
+	local hubBackText = Instance.new("TextLabel")
+	hubBackText.Size = UDim2.new(1, -14, 0, 16)
+	hubBackText.AnchorPoint = Vector2.new(0.5, 0.5)
+	hubBackText.Position = UDim2.new(0.5, 0, 0.5, 16)
+	hubBackText.BackgroundTransparency = 1
+	hubBackText.TextSize = 11
+	hubBackText.Text = "← Tabs"
+	hubBackText.ZIndex = 50038
+	hubBackText.Parent = hubButton
+	ctx.ApplyTheme(hubBackText, "Accent", "TextColor3")
+	ctx.ApplyTheme(hubBackText, "TextFont", "Font")
+
+	local hubTabPill = Instance.new("Frame")
+	hubTabPill.AnchorPoint = Vector2.new(0.5, 0)
+	hubTabPill.Position = UDim2.new(0.5, 0, 1, 7)
+	hubTabPill.AutomaticSize = Enum.AutomaticSize.X
+	hubTabPill.Size = UDim2.new(0, 0, 0, 20)
+	hubTabPill.BorderSizePixel = 0
+	hubTabPill.ZIndex = 50037
+	hubTabPill.Parent = hubHolder
+	ctx.ApplyTheme(hubTabPill, "Input", "BackgroundColor3")
+	ctx.ApplyTheme(hubTabPill, "InputTrans", "BackgroundTransparency")
+	local htpC = Instance.new("UICorner")
+	htpC.Parent = hubTabPill
+	ctx.RegisterCorner(htpC, "Element")
+	local htpStroke = Instance.new("UIStroke")
+	htpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	htpStroke.Thickness = 1
+	htpStroke.Parent = hubTabPill
+	ctx.ApplyTheme(htpStroke, "Outlines", "Color")
+	local htpPad = Instance.new("UIPadding")
+	htpPad.PaddingLeft, htpPad.PaddingRight = UDim.new(0, 9), UDim.new(0, 9)
+	htpPad.Parent = hubTabPill
+	local hubTabLbl = Instance.new("TextLabel")
+	hubTabLbl.AutomaticSize = Enum.AutomaticSize.X
+	hubTabLbl.Size = UDim2.new(0, 0, 1, 0)
+	hubTabLbl.BackgroundTransparency = 1
+	hubTabLbl.TextSize = 11
+	hubTabLbl.Text = "Tab"
+	hubTabLbl.ZIndex = 50038
+	hubTabLbl.Parent = hubTabPill
+	ctx.ApplyTheme(hubTabLbl, "Text", "TextColor3")
+	ctx.ApplyTheme(hubTabLbl, "TextFont", "Font")
+
+	local isHeld = false
+	local isOpen = false
+	local viewMode = "Wheel"
+	local savedTab = nil
+	local savedPodPositions = {}
+	local openAlpha = 0
+	local tabAnimAlpha = 0
+	local wheelTime = 0
+	local orbitAngle = 0
+	local spinSpeed = 0.28
+	local radialLoopConn = nil
+	local prevMouseIcon = true
+	local prevMouseBehavior = Enum.MouseBehavior.Default
+	local prevMousePos = nil
+	local mouseUnlockBound = false
+
+	local wheelNodes = {}
+	local wheelConns = {}
+	local hoveredNode = nil
+	local currentRingRadius = 175
+
+	local activePods = {}
+	local emptyPod = nil
+	local currentBorrowedTab = nil
+	local hubTargetPos = Vector2.zero
+	local hubHoverAlpha = 0
+	local relayoutQueued = false
+	local isRelayoutingPods = false
+	local pendingRelayout = false
+	local usingWingScroll = false
+
+	local function getScreenDims()
+		local abs = ctx.screenGui.AbsoluteSize
+		local sw = math.max(320, abs.X / radialScaleVal)
+		local sh = math.max(240, abs.Y / radialScaleVal)
+		return sw, sh
+	end
+
+	local function getMouseLocal()
+		local okInset, tlInset = pcall(function()
+			return GuiService:GetGuiInset()
+		end)
+		local inset = (okInset and tlInset and not ctx.screenGui.IgnoreGuiInset) and tlInset or Vector2.zero
+		local raw = UIS:GetMouseLocation()
+		return (raw - inset) / radialScaleVal
+	end
+
+	local function createConnectorLine(parent, zIdx)
+		local line = Instance.new("Frame")
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.BorderSizePixel = 0
+		line.ZIndex = zIdx
+		line.Visible = false
+		line.Parent = parent
+
+		local lc = Instance.new("UICorner")
+		lc.CornerRadius = UDim.new(1, 0)
+		lc.Parent = line
+
+		local grad = Instance.new("UIGradient")
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.45, 0.2),
+			NumberSequenceKeypoint.new(1, 0)
+		})
+		grad.Parent = line
+		return line
+	end
+
+	local function restoreBorrowedBlocks()
+		for _, pod in ipairs(activePods) do
+			pod.IsDragging = false
+			if pod.Block and pod.Block.SetInRadial then
+				pod.Block.SetInRadial(false)
+			end
+			if pod.Line then pod.Line:Destroy() end
+			if pod.Holder then pod.Holder:Destroy() end
+		end
+		table.clear(activePods)
+		if emptyPod then
+			emptyPod:Destroy()
+			emptyPod = nil
+		end
+		wingLeftScroll.Visible = false
+		wingRightScroll.Visible = false
+		wingCenterScroll.Visible = false
+		wingLeftScroll.CanvasPosition = Vector2.zero
+		wingRightScroll.CanvasPosition = Vector2.zero
+		wingCenterScroll.CanvasPosition = Vector2.zero
+		usingWingScroll = false
+		if currentBorrowedTab then
+			currentBorrowedTab._needsSync = true
+			if currentBorrowedTab == ctx.Window.CurrentTab and currentBorrowedTab.Page and currentBorrowedTab.Page.Visible then
+				currentBorrowedTab:_flushSync()
+			end
+			currentBorrowedTab = nil
+		end
+		if ctx.RestoreSearchAfterRadial then
+			ctx.RestoreSearchAfterRadial()
+		end
+	end
+
+	local scheduleRelayoutPods
+
+	local function relayoutRadialPodsInner(preserveDraggedPos)
+		if viewMode ~= "Tab" or not currentBorrowedTab then return end
+		local sw, sh = getScreenDims()
+		local cx, cy = sw * 0.5, sh * 0.5
+		local marginX, marginY = 26, 26
+		local hubHalfW, hubHalfH = 56, 58
+		local podGapY = 16
+
+		if #activePods == 0 then
+			hubTargetPos = Vector2.new(cx, cy - 46)
+			if emptyPod then
+				emptyPod.Size = UDim2.fromOffset(safeClamp(math.floor(sw * 0.34), 240, 320), 66)
+				emptyPod.Position = UDim2.fromOffset(cx, cy + 56)
+			end
+			return
+		end
+
+		local sideAvailW = (sw * 0.5) - hubHalfW - 34 - marginX
+		local singleColMode = (#activePods >= 2 and sideAvailW < 230)
+		local podW
+		if #activePods == 1 or singleColMode then
+			podW = safeClamp(math.floor(sw * 0.36), 250, 380)
+			podW = math.min(podW, math.max(180, sw - marginX * 2))
+		else
+			podW = safeClamp(math.floor(sideAvailW), 230, 330)
+		end
+
+		for _, pod in ipairs(activePods) do
+			pod.Holder.Size = UDim2.new(0, podW, 0, pod.Holder.Size.Y.Offset > 0 and pod.Holder.Size.Y.Offset or 100)
+			pod.Block.Container.Size = UDim2.new(1, 0, 0, math.max(40, math.round(pod.Block.Inner.AbsoluteSize.Y / radialScaleVal)))
+		end
+
+		currentBorrowedTab._needsSync = true
+		currentBorrowedTab:_flushSync()
+
+		for _, pod in ipairs(activePods) do
+			local natH = math.max(54, math.round(pod.Block.Inner.AbsoluteSize.Y / radialScaleVal))
+			pod.NatH = natH
+		end
+
+		wingLeftScroll.Visible = false
+		wingRightScroll.Visible = false
+		wingCenterScroll.Visible = false
+		usingWingScroll = false
+
+		local tabSavedMap = savedPodPositions[currentBorrowedTab]
+
+		if #activePods == 1 then
+			local pod = activePods[1]
+			pod.InScrollWing = false
+			if pod.Holder.Parent ~= tabPodsFolder then pod.Holder.Parent = tabPodsFolder end
+			local maxBelowH = math.max(150, sh - marginY * 2 - 122)
+			local visH = math.min(pod.NatH, maxBelowH)
+			local needsScroll = (pod.NatH > visH)
+			pod.PodScroll.CanvasSize = UDim2.new(0, 0, 0, pod.NatH)
+			pod.PodScroll.ScrollingEnabled = needsScroll
+			pod.PodScroll.ClipsDescendants = needsScroll
+			pod.PodScroll.ScrollBarThickness = needsScroll and 2 or 0
+
+			local groupH = 92 + 24 + visH
+			local startY = math.max(marginY, cy - groupH * 0.5)
+			hubTargetPos = Vector2.new(cx, startY + 42)
+			local defaultPos = Vector2.new(cx, startY + 92 + 24 + visH * 0.5)
+
+			pod.TargetSize = Vector2.new(podW, visH)
+			pod.Size = pod.TargetSize
+			pod.Holder.Size = UDim2.fromOffset(podW, visH)
+			pod.BaseDistX = 0
+			pod.BaseDistY = math.abs(defaultPos.Y - hubTargetPos.Y)
+
+			if preserveDraggedPos and pod.PosInitialized and not pod.WasInScrollWing then
+				pod.Pos = Vector2.new(
+					safeClamp(pod.Pos.X, marginX + podW * 0.5, sw - marginX - podW * 0.5),
+					safeClamp(pod.Pos.Y, marginY + visH * 0.5, sh - marginY - visH * 0.5)
+				)
+			elseif tabSavedMap and tabSavedMap[pod.Block] then
+				local sp = tabSavedMap[pod.Block]
+				pod.Pos = Vector2.new(
+					safeClamp(sp.X, marginX + podW * 0.5, sw - marginX - podW * 0.5),
+					safeClamp(sp.Y, marginY + visH * 0.5, sh - marginY - visH * 0.5)
+				)
+				pod.PosInitialized = true
+			else
+				pod.Pos = defaultPos
+				pod.PosInitialized = true
+			end
+			pod.WasInScrollWing = false
+			return
+		end
+
+		if singleColMode then
+			usingWingScroll = true
+			hubTargetPos = Vector2.new(cx, marginY + 42)
+			local topOffset = marginY + 114
+			local availH = math.max(150, sh - topOffset - marginY)
+			local totalH = 0
+			for i, pod in ipairs(activePods) do
+				totalH = totalH + pod.NatH
+				if i < #activePods then totalH = totalH + podGapY end
+			end
+			wingCenterScroll.Visible = true
+			wingCenterScroll.AnchorPoint = Vector2.new(0.5, 0)
+			wingCenterScroll.Position = UDim2.fromOffset(cx, topOffset)
+			wingCenterScroll.Size = UDim2.fromOffset(podW + 10, availH)
+			wingCenterScroll.CanvasSize = UDim2.new(0, 0, 0, totalH + 8)
+
+			local curY = 2
+			for _, pod in ipairs(activePods) do
+				pod.InScrollWing = true
+				pod.WasInScrollWing = true
+				pod.IsDragging = false
+				pod.Holder.Parent = wingCenterScroll
+				pod.PodScroll.CanvasSize = UDim2.new(0, 0, 0, pod.NatH)
+				pod.PodScroll.ScrollingEnabled = false
+				pod.PodScroll.ClipsDescendants = false
+				pod.PodScroll.ScrollBarThickness = 0
+				pod.TargetSize = Vector2.new(podW, pod.NatH)
+				pod.Size = pod.TargetSize
+				pod.Holder.Size = UDim2.fromOffset(podW, pod.NatH)
+				local pos = Vector2.new(podW * 0.5 + 5, curY + pod.NatH * 0.5)
+				pod.Pos = pos
+				pod.PosInitialized = true
+				pod.Holder.Position = UDim2.fromOffset(pos.X, pos.Y)
+				curY = curY + pod.NatH + podGapY
+			end
+			return
+		end
+
+		hubTargetPos = Vector2.new(cx, cy)
+
+		local origLeftCount, origRightCount = 0, 0
+		for _, pod in ipairs(activePods) do
+			if pod.Block.Side == "Right" then
+				origRightCount = origRightCount + 1
+			else
+				origLeftCount = origLeftCount + 1
+			end
+		end
+
+		local leftPods, rightPods = {}, {}
+		if #activePods == 2 then
+			table.insert(leftPods, activePods[1])
+			table.insert(rightPods, activePods[2])
+		elseif origLeftCount > 0 and origRightCount > 0 and math.abs(origLeftCount - origRightCount) <= 1 then
+			for _, pod in ipairs(activePods) do
+				if pod.Block.Side == "Right" then
+					table.insert(rightPods, pod)
+				else
+					table.insert(leftPods, pod)
+				end
+			end
+		else
+			local leftH, rightH = 0, 0
+			for _, pod in ipairs(activePods) do
+				if leftH <= rightH then
+					table.insert(leftPods, pod)
+					leftH = leftH + pod.NatH + podGapY
+				else
+					table.insert(rightPods, pod)
+					rightH = rightH + pod.NatH + podGapY
+				end
+			end
+		end
+
+		local availWingH = math.max(180, sh - marginY * 2)
+		local wingGapX = hubHalfW + 34
+
+		local function layoutWing(wingPods, sideSign, wingScroll)
+			if #wingPods == 0 then return end
+			local sumH = 0
+			for i, pod in ipairs(wingPods) do
+				sumH = sumH + pod.NatH
+				if i < #wingPods then sumH = sumH + podGapY end
+			end
+
+			if sumH <= availWingH then
+				local startY = cy - sumH * 0.5
+				local curY = startY
+				for _, pod in ipairs(wingPods) do
+					local h = pod.NatH
+					pod.InScrollWing = false
+					if pod.Holder.Parent ~= tabPodsFolder then pod.Holder.Parent = tabPodsFolder end
+					pod.PodScroll.CanvasSize = UDim2.new(0, 0, 0, h)
+					pod.PodScroll.ScrollingEnabled = false
+					pod.PodScroll.ClipsDescendants = false
+					pod.PodScroll.ScrollBarThickness = 0
+
+					local podCenterY = curY + h * 0.5
+					local dy = math.abs(podCenterY - cy)
+					local inward = 0
+					local outwardBow = 0
+					if #wingPods >= 2 then
+						if dy >= hubHalfH + h * 0.5 + 14 then
+							inward = 18 * math.min(1, (dy - 70) / 140)
+						elseif dy < 65 then
+							outwardBow = 10 * (1 - dy / 65)
+						end
+					end
+					local innerEdge = math.max(wingGapX - inward + outwardBow, 44)
+					if dy < hubHalfH + h * 0.5 + 14 then
+						innerEdge = math.max(innerEdge, hubHalfW + 26)
+					end
+					local podCenterX = cx + sideSign * (innerEdge + podW * 0.5)
+					podCenterX = safeClamp(podCenterX, marginX + podW * 0.5, sw - marginX - podW * 0.5)
+
+					local defaultPos = Vector2.new(podCenterX, podCenterY)
+					pod.TargetSize = Vector2.new(podW, h)
+					pod.Size = pod.TargetSize
+					pod.Holder.Size = UDim2.fromOffset(podW, h)
+					pod.BaseDistX = math.abs(defaultPos.X - hubTargetPos.X)
+					pod.BaseDistY = math.abs(defaultPos.Y - hubTargetPos.Y)
+
+					if preserveDraggedPos and pod.PosInitialized and not pod.WasInScrollWing then
+						pod.Pos = Vector2.new(
+							safeClamp(pod.Pos.X, marginX + podW * 0.5, sw - marginX - podW * 0.5),
+							safeClamp(pod.Pos.Y, marginY + h * 0.5, sh - marginY - h * 0.5)
+						)
+					elseif tabSavedMap and tabSavedMap[pod.Block] then
+						local sp = tabSavedMap[pod.Block]
+						pod.Pos = Vector2.new(
+							safeClamp(sp.X, marginX + podW * 0.5, sw - marginX - podW * 0.5),
+							safeClamp(sp.Y, marginY + h * 0.5, sh - marginY - h * 0.5)
+						)
+						pod.PosInitialized = true
+					else
+						pod.Pos = defaultPos
+						pod.PosInitialized = true
+					end
+					pod.WasInScrollWing = false
+					curY = curY + h + podGapY
+				end
+			else
+				usingWingScroll = true
+				local wingCenterX = cx + sideSign * (wingGapX + podW * 0.5)
+				wingCenterX = safeClamp(wingCenterX, marginX + podW * 0.5, sw - marginX - podW * 0.5)
+				wingScroll.Visible = true
+				wingScroll.AnchorPoint = Vector2.new(0.5, 0.5)
+				wingScroll.Position = UDim2.fromOffset(wingCenterX, cy)
+				wingScroll.Size = UDim2.fromOffset(podW + 10, availWingH)
+				wingScroll.CanvasSize = UDim2.new(0, 0, 0, sumH + 8)
+
+				local curY = 2
+				for _, pod in ipairs(wingPods) do
+					local h = pod.NatH
+					pod.InScrollWing = true
+					pod.WasInScrollWing = true
+					pod.IsDragging = false
+					pod.Holder.Parent = wingScroll
+					pod.PodScroll.CanvasSize = UDim2.new(0, 0, 0, h)
+					pod.PodScroll.ScrollingEnabled = false
+					pod.PodScroll.ClipsDescendants = false
+					pod.PodScroll.ScrollBarThickness = 0
+					pod.TargetSize = Vector2.new(podW, h)
+					pod.Size = pod.TargetSize
+					pod.Holder.Size = UDim2.fromOffset(podW, h)
+					local pos = Vector2.new(podW * 0.5 + 5, curY + h * 0.5)
+					pod.Pos = pos
+					pod.PosInitialized = true
+					pod.Holder.Position = UDim2.fromOffset(pos.X, pos.Y)
+					curY = curY + h + podGapY
+				end
+			end
+		end
+
+		layoutWing(leftPods, -1, wingLeftScroll)
+		layoutWing(rightPods, 1, wingRightScroll)
+	end
+
+	local function relayoutRadialPods(preserveDraggedPos)
+		if viewMode ~= "Tab" or not currentBorrowedTab then return end
+		if isRelayoutingPods then
+			pendingRelayout = true
+			return
+		end
+		isRelayoutingPods = true
+		local ok, err = pcall(relayoutRadialPodsInner, preserveDraggedPos)
+		isRelayoutingPods = false
+		if not ok then
+			warn("Radial relayout error:", err)
+		end
+		if pendingRelayout then
+			pendingRelayout = false
+			scheduleRelayoutPods()
+		end
+	end
+
+	scheduleRelayoutPods = function()
+		if isRelayoutingPods then
+			pendingRelayout = true
+			return
+		end
+		if relayoutQueued then return end
+		relayoutQueued = true
+		task.defer(function()
+			relayoutQueued = false
+			if isOpen and viewMode == "Tab" then
+				relayoutRadialPods(true)
+			end
+		end)
+	end
+
+	local function beginPodDrag(pod, input)
+		if not isOpen or viewMode ~= "Tab" or pod.InScrollWing then return end
+		pod.IsDragging = true
+		pod.Vel = Vector2.zero
+		local startMouseRaw = input.Position
+		local startPodPos = pod.Pos
+		ctx.StartDrag(input.UserInputType, function(moveInput)
+			if not pod.IsDragging then return end
+			local sw, sh = getScreenDims()
+			local marginX, marginY = 18, 18
+			local delta = Vector2.new(moveInput.Position.X - startMouseRaw.X, moveInput.Position.Y - startMouseRaw.Y) / radialScaleVal
+			local nx = safeClamp(startPodPos.X + delta.X, marginX + pod.Size.X * 0.5, sw - marginX - pod.Size.X * 0.5)
+			local ny = safeClamp(startPodPos.Y + delta.Y, marginY + pod.Size.Y * 0.5, sh - marginY - pod.Size.Y * 0.5)
+			pod.Pos = Vector2.new(nx, ny)
+		end, function()
+			pod.IsDragging = false
+		end)
+	end
+
+	local function openTabInRadial(tabData)
+		if not tabData then return end
+		ctx.Window.CloseAllPopups(false)
+		restoreBorrowedBlocks()
+		if ctx.PauseSearchForRadial then
+			ctx.PauseSearchForRadial()
+		end
+
+		savedTab = tabData
+		currentBorrowedTab = tabData
+		viewMode = "Tab"
+		tabAnimAlpha = 0
+		hubHoverAlpha = 0
+
+		wheelLayer.Visible = false
+		tabViewLayer.Visible = true
+
+		if tabData.IconAsset and tabData.IconAsset ~= "" then
+			hubIcon.Image = tabData.IconAsset
+			hubIcon.Visible = true
+			hubLetter.Visible = false
+		else
+			hubLetter.Text = getFirstChar(tabData.Name)
+			hubLetter.Visible = true
+			hubIcon.Visible = false
+		end
+		hubTabLbl.Text = tabData.Name
+
+		local blocks = tabData._blocks or {}
+		if #blocks == 0 then
+			emptyPod = Instance.new("Frame")
+			emptyPod.AnchorPoint = Vector2.new(0.5, 0.5)
+			emptyPod.Size = UDim2.fromOffset(260, 66)
+			emptyPod.BorderSizePixel = 0
+			emptyPod.ZIndex = 50021
+			emptyPod.Parent = tabPodsFolder
+			ctx.ApplyTheme(emptyPod, "Background", "BackgroundColor3")
+			ctx.ApplyTheme(emptyPod, "BackgroundTrans", "BackgroundTransparency")
+			local ec = Instance.new("UICorner")
+			ec.Parent = emptyPod
+			ctx.RegisterCorner(ec, "Element")
+			ctx.AttachStroke(emptyPod, "Always", "Element", true)
+
+			local eLbl = Instance.new("TextLabel")
+			eLbl.Size = UDim2.fromScale(1, 1)
+			eLbl.BackgroundTransparency = 1
+			eLbl.Text = "No blocks in this tab"
+			eLbl.TextSize = 13
+			eLbl.Parent = emptyPod
+			ctx.ApplyTheme(eLbl, "TextMuted", "TextColor3")
+			ctx.ApplyTheme(eLbl, "SubtextFont", "Font")
+		else
+			for _, blockEntry in ipairs(blocks) do
+				local podHolder = Instance.new("Frame")
+				podHolder.Name = "RadialPod_" .. tostring(blockEntry.Name)
+				podHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+				podHolder.Size = UDim2.fromOffset(290, 100)
+				podHolder.BackgroundTransparency = 1
+				podHolder.ZIndex = 50021
+				podHolder.Parent = tabPodsFolder
+
+				local podScroll = Instance.new("ScrollingFrame")
+				podScroll.Size = UDim2.fromScale(1, 1)
+				podScroll.BackgroundTransparency = 1
+				podScroll.BorderSizePixel = 0
+				podScroll.ScrollBarThickness = 0
+				podScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+				podScroll.ClipsDescendants = false
+				podScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+				podScroll.ZIndex = 50021
+				podScroll.Parent = podHolder
+				ctx.ApplyTheme(podScroll, "Outlines", "ScrollBarImageColor3")
+
+				local line = createConnectorLine(tabLinesFolder, 50016)
+
+				local pod = {
+					Block = blockEntry,
+					Holder = podHolder,
+					PodScroll = podScroll,
+					Line = line,
+					HoverAlpha = 0,
+					NatH = 100,
+					Size = Vector2.new(290, 100),
+					TargetSize = Vector2.new(290, 100),
+					Pos = Vector2.zero,
+					Vel = Vector2.zero,
+					BaseDistX = 200,
+					BaseDistY = 0,
+					PosInitialized = false,
+					IsDragging = false,
+					InScrollWing = false,
+					WasInScrollWing = false
+				}
+
+				blockEntry.SetInRadial(true, podScroll, radialScaleVal, scheduleRelayoutPods, function(input)
+					beginPodDrag(pod, input)
+				end)
+
+				table.insert(activePods, pod)
+			end
+		end
+
+		relayoutRadialPods(false)
+		task.defer(function()
+			if isOpen and viewMode == "Tab" then
+				relayoutRadialPods(true)
+			end
+		end)
+	end
+
+	local function clearWheelNodes()
+		for _, c in ipairs(wheelConns) do
+			if c.Connected then c:Disconnect() end
+		end
+		table.clear(wheelConns)
+		for _, node in ipairs(wheelNodes) do
+			if node.Line then node.Line:Destroy() end
+			if node.Holder then node.Holder:Destroy() end
+		end
+		table.clear(wheelNodes)
+		hoveredNode = nil
+	end
+
+	local function buildWheelNodes()
+		clearWheelNodes()
+		local sw, sh = getScreenDims()
+		local sortedTabs = {}
+		for _, t in ipairs(ctx.Window.Tabs) do
+			table.insert(sortedTabs, t)
+		end
+		table.sort(sortedTabs, function(a, b)
+			if a.IsSettings ~= b.IsSettings then
+				return not a.IsSettings
+			end
+			return (a.Button.LayoutOrder or 0) < (b.Button.LayoutOrder or 0)
+		end)
+
+		local count = #sortedTabs
+		if count == 0 then return end
+
+		local circleD = (count <= 7) and 72 or (count <= 10 and 62 or 54)
+		local circleR = circleD * 0.5
+		local minDim = math.min(sw, sh)
+		local idealR = safeClamp(125 + count * 11, 150, 228)
+		currentRingRadius = math.min(idealR, math.max(98, minDim * 0.34))
+
+		for i, tabData in ipairs(sortedTabs) do
+			local baseAngle = -math.pi * 0.5 + (i - 1) * ((math.pi * 2) / count)
+			local line = createConnectorLine(wheelLinesFolder, 50006)
+
+			local holder = Instance.new("Frame")
+			holder.Name = "WheelNode_" .. tostring(tabData.Name)
+			holder.Size = UDim2.fromOffset(circleD, circleD)
+			holder.AnchorPoint = Vector2.new(0.5, 0.5)
+			holder.BackgroundTransparency = 1
+			holder.ZIndex = 50010
+			holder.Parent = wheelNodesFolder
+
+			local hScale = Instance.new("UIScale")
+			hScale.Scale = 1
+			hScale.Parent = holder
+
+			local circleBtn = Instance.new("TextButton")
+			circleBtn.Size = UDim2.fromScale(1, 1)
+			circleBtn.AutoButtonColor = false
+			circleBtn.Text = ""
+			circleBtn.BorderSizePixel = 0
+			circleBtn.ZIndex = 50011
+			circleBtn.Parent = holder
+			ctx.ApplyTheme(circleBtn, "Background", "BackgroundColor3")
+			ctx.TrackClickGuard(circleBtn)
+
+			local cCorner = Instance.new("UICorner")
+			cCorner.CornerRadius = UDim.new(1, 0)
+			cCorner.Parent = circleBtn
+
+			local cStroke = Instance.new("UIStroke")
+			cStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			cStroke.Thickness = 1
+			cStroke.Parent = circleBtn
+			ctx.ApplyTheme(cStroke, "Outlines", "Color")
+			local _, _, cDoubleItem = ctx.AttachDoubleOutline(circleBtn, cStroke, nil, 999)
+
+			local iconImg, letterLbl
+			local hasIcon = (tabData.IconAsset and tabData.IconAsset ~= "")
+			if hasIcon then
+				local iSz = math.round(circleD * 0.44)
+				iconImg = Instance.new("ImageLabel")
+				iconImg.Size = UDim2.fromOffset(iSz, iSz)
+				iconImg.AnchorPoint = Vector2.new(0.5, 0.5)
+				iconImg.Position = UDim2.fromScale(0.5, 0.5)
+				iconImg.BackgroundTransparency = 1
+				iconImg.Image = tabData.IconAsset
+				iconImg.ZIndex = 50013
+				iconImg.Parent = circleBtn
+				ctx.ApplyTheme(iconImg, "Text", "ImageColor3")
+			else
+				letterLbl = Instance.new("TextLabel")
+				letterLbl.Size = UDim2.fromScale(1, 1)
+				letterLbl.BackgroundTransparency = 1
+				letterLbl.TextSize = math.round(circleD * 0.36)
+				letterLbl.Text = getFirstChar(tabData.Name)
+				letterLbl.ZIndex = 50013
+				letterLbl.Parent = circleBtn
+				ctx.ApplyTheme(letterLbl, "Text", "TextColor3")
+				ctx.ApplyTheme(letterLbl, "TextFont", "Font")
+			end
+
+			local namePill = Instance.new("Frame")
+			namePill.AnchorPoint = Vector2.new(0.5, 0)
+			namePill.Position = UDim2.new(0.5, 0, 1, 7)
+			namePill.AutomaticSize = Enum.AutomaticSize.X
+			namePill.Size = UDim2.new(0, 0, 0, 20)
+			namePill.BorderSizePixel = 0
+			namePill.ZIndex = 50012
+			namePill.Parent = holder
+			ctx.ApplyTheme(namePill, "Input", "BackgroundColor3")
+			local npC = Instance.new("UICorner")
+			npC.Parent = namePill
+			ctx.RegisterCorner(npC, "Element")
+			local pillStroke = Instance.new("UIStroke")
+			pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			pillStroke.Thickness = 1
+			pillStroke.Parent = namePill
+			ctx.ApplyTheme(pillStroke, "Outlines", "Color")
+			local npPad = Instance.new("UIPadding")
+			npPad.PaddingLeft, npPad.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+			npPad.Parent = namePill
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.AutomaticSize = Enum.AutomaticSize.X
+			nameLbl.Size = UDim2.new(0, 0, 1, 0)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.TextSize = 11
+			nameLbl.Text = tabData.Name
+			nameLbl.ZIndex = 50013
+			nameLbl.Parent = namePill
+			ctx.ApplyTheme(nameLbl, "TextMuted", "TextColor3")
+			ctx.ApplyTheme(nameLbl, "SubtextFont", "Font")
+
+			local node = {
+				Tab = tabData,
+				BaseAngle = baseAngle,
+				BaseRadius = circleR,
+				Holder = holder,
+				Scale = hScale,
+				Btn = circleBtn,
+				Stroke = cStroke,
+				DoubleItem = cDoubleItem,
+				Icon = iconImg,
+				Letter = letterLbl,
+				NamePill = namePill,
+				PillStroke = pillStroke,
+				NameLbl = nameLbl,
+				Line = line,
+				Offset = Vector2.zero,
+				Vel = Vector2.zero,
+				HoverAlpha = 0,
+				CurrentPos = Vector2.zero,
+				Weight = 0.88 + ((i * 37) % 10) * 0.025,
+				Phase = i * 1.93
+			}
+
+			table.insert(wheelConns, circleBtn.MouseButton1Click:Connect(function()
+				if isOpen and viewMode == "Wheel" then
+					openTabInRadial(tabData)
+				end
+			end))
+
+			table.insert(wheelNodes, node)
+		end
+	end
+
+	local function saveCurrentPodPositions()
+		if currentBorrowedTab and not usingWingScroll and #activePods > 0 then
+			local map = {}
+			for _, pod in ipairs(activePods) do
+				if pod.PosInitialized and not pod.WasInScrollWing then
+					map[pod.Block] = pod.Pos
+				end
+			end
+			savedPodPositions[currentBorrowedTab] = map
+		end
+	end
+
+	local function returnToWheel()
+		ctx.Window.CloseAllPopups(false)
+		if currentBorrowedTab then
+			savedPodPositions[currentBorrowedTab] = nil
+		end
+		restoreBorrowedBlocks()
+		savedTab = nil
+		viewMode = "Wheel"
+		tabViewLayer.Visible = false
+		wheelLayer.Visible = true
+		buildWheelNodes()
+		openAlpha = 0.25
+		prevMousePos = getMouseLocal()
+	end
+
+	ctx.TrackConnection(hubButton.MouseButton1Click:Connect(function()
+		if isOpen and viewMode == "Tab" then
+			returnToWheel()
+		end
+	end))
+
+	local function drawLineSegment(lineFrame, a, b, thickness, color, transparency)
+		local seg = b - a
+		local len = seg.Magnitude
+		if len <= 2 then
+			lineFrame.Visible = false
+			return
+		end
+		local mid = (a + b) * 0.5
+		lineFrame.Visible = true
+		lineFrame.Position = UDim2.fromOffset(mid.X, mid.Y)
+		lineFrame.Size = UDim2.fromOffset(len, thickness)
+		lineFrame.Rotation = math.deg(math.atan2(seg.Y, seg.X))
+		lineFrame.BackgroundColor3 = color
+		lineFrame.BackgroundTransparency = safeClamp(transparency, 0, 1)
+	end
+
+	local function unbindMouseUnlock()
+		if mouseUnlockBound then
+			pcall(function() RS:UnbindFromRenderStep("AxiomRadialMouseUnlock") end)
+			mouseUnlockBound = false
+		end
+		CAS:UnbindAction("AxiomRadialSink")
+	end
+
+	local function restoreMouseState()
+		if not ctx.Window.IsEditMode and not ctx.IsUIOpen then
+			UIS.MouseIconEnabled = prevMouseIcon
+			UIS.MouseBehavior = prevMouseBehavior
+		end
+	end
+
+	local function finishClose()
+		if radialLoopConn then
+			radialLoopConn:Disconnect()
+			radialLoopConn = nil
+		end
+		restoreBorrowedBlocks()
+		clearWheelNodes()
+		radialBackdrop.Visible = false
+		radialRoot.Visible = false
+		tabViewLayer.Visible = false
+		wheelLayer.Visible = false
+		radialBlur.Enabled = false
+		radialBlur.Size = 0
+		prevMousePos = nil
+	end
+
+	local function startRadialLoop()
+		if radialLoopConn then return end
+		radialLoopConn = RS.RenderStepped:Connect(function(rawDt)
+			if not radialRoot.Parent then
+				if radialLoopConn then radialLoopConn:Disconnect(); radialLoopConn = nil end
+				unbindMouseUnlock()
+				return
+			end
+
+			local dt = math.min(rawDt, 0.05)
+			local speed = isOpen and (1 / 0.16) or (1 / 0.13)
+			if isOpen then
+				openAlpha = math.min(1, openAlpha + dt * speed)
+			else
+				openAlpha = math.max(0, openAlpha - dt * speed)
+			end
+
+			local easedOpen = 1 - ((1 - openAlpha) ^ 3)
+			radialBackdrop.BackgroundTransparency = 1 - (0.48 * easedOpen)
+			radialBlur.Size = 8 * easedOpen
+
+			if not isOpen and openAlpha <= 0.001 then
+				finishClose()
+				return
+			end
+
+			local sw, sh = getScreenDims()
+			local center = Vector2.new(sw * 0.5, sh * 0.5)
+			local mouseLocal = getMouseLocal()
+			if not prevMousePos then prevMousePos = mouseLocal end
+			local mouseDelta = mouseLocal - prevMousePos
+			if mouseDelta.Magnitude > 110 then
+				mouseDelta = mouseDelta.Unit * 110
+			end
+			prevMousePos = mouseLocal
+			wheelTime = wheelTime + dt
+
+			local bgTrans = safeClamp(THEME.BackgroundTrans, 0, 0.9)
+			local inpTrans = safeClamp(THEME.InputTrans, 0, 0.9)
+
+			if viewMode == "Wheel" then
+				local targetSpinSpeed = hoveredNode and 0.05 or 0.30
+				spinSpeed = spinSpeed + (targetSpinSpeed - spinSpeed) * math.min(1, dt * 8)
+				orbitAngle = (orbitAngle + spinSpeed * dt) % (math.pi * 2)
+
+				local curR = currentRingRadius * (0.35 + 0.65 * easedOpen)
+				wheelCenterHolder.Position = UDim2.fromOffset(center.X, center.Y)
+				wheelCenterScale.Scale = 0.45 + 0.55 * easedOpen
+				wheelCenterRing.BackgroundTransparency = 1 - easedOpen * (1 - bgTrans)
+				wcStroke.Transparency = 1 - easedOpen
+				wcSubPill.BackgroundTransparency = 1 - easedOpen * (1 - inpTrans)
+				wcSubStroke.Transparency = 1 - easedOpen
+				wcTitle.TextTransparency = 1 - easedOpen
+				wcSub.TextTransparency = 1 - easedOpen
+
+				cursorDot.Position = UDim2.fromOffset(mouseLocal.X, mouseLocal.Y)
+				cursorDot.BackgroundTransparency = 1 - easedOpen * 0.85
+				cursorRingStroke.Transparency = 1 - easedOpen * 0.55
+
+				local bestNode = nil
+				local bestDist = math.huge
+				if isOpen then
+					for _, node in ipairs(wheelNodes) do
+						local ang = node.BaseAngle + orbitAngle
+						local dir = Vector2.new(math.cos(ang), math.sin(ang))
+						local checkPos = (node.CurrentPos.Magnitude > 0) and node.CurrentPos or (center + dir * curR)
+						local d = (mouseLocal - checkPos).Magnitude
+						local hitR = node.BaseRadius * 1.24
+						if d <= hitR and d < bestDist then
+							bestDist = d
+							bestNode = node
+						end
+					end
+				end
+				hoveredNode = bestNode
+
+				if hoveredNode then
+					wcTitle.Text = hoveredNode.Tab.Name
+					local bCount = hoveredNode.Tab._blocks and #hoveredNode.Tab._blocks or 0
+					wcSub.Text = tostring(bCount) .. (bCount == 1 and " block" or " blocks")
+					wcStroke.Color = THEME.Accent
+					wcStroke.Thickness = 1.4
+					wcSubStroke.Color = THEME.Accent
+					wcTitle.TextColor3 = THEME.Accent
+				else
+					wcTitle.Text = windowTitle or "Menu"
+					wcSub.Text = "Select Tab"
+					wcStroke.Color = THEME.Outlines
+					wcStroke.Thickness = 1
+					wcSubStroke.Color = THEME.Outlines
+					wcTitle.TextColor3 = THEME.Text
+				end
+
+				local stiffness = 180
+				local damping = 18
+				local deltaMag = mouseDelta.Magnitude
+
+				for _, node in ipairs(wheelNodes) do
+					local isHov = (hoveredNode == node)
+					local targetHov = isHov and 1 or 0
+					node.HoverAlpha = node.HoverAlpha + (targetHov - node.HoverAlpha) * math.min(1, dt * 15)
+
+					local ang = node.BaseAngle + orbitAngle
+					local dir = Vector2.new(math.cos(ang), math.sin(ang))
+					local basePos = center + dir * curR
+
+					if deltaMag > 0.4 then
+						local distToMouse = (basePos - mouseLocal).Magnitude
+						local prox = safeClamp(1.15 - distToMouse / 540, 0.45, 1.15)
+						local dragImpulse = mouseDelta * (1.45 * prox * node.Weight)
+						local jitterAngle = wheelTime * 22 + node.Phase
+						local jitterKick = Vector2.new(math.cos(jitterAngle), math.sin(jitterAngle * 1.31)) * math.min(deltaMag * 0.8, 26) * node.Weight
+						node.Vel = node.Vel + (dragImpulse + jitterKick) * (isHov and 0.25 or 1)
+					end
+
+					local acc = (-stiffness * node.Offset) - (damping * node.Vel)
+					node.Vel = node.Vel + acc * dt
+					node.Offset = node.Offset + node.Vel * dt
+
+					local maxOff = isHov and 3 or 9
+					if node.Offset.Magnitude > maxOff then
+						node.Offset = node.Offset.Unit * maxOff
+					end
+
+					local finalPos = basePos + node.Offset
+					node.CurrentPos = finalPos
+
+					local s = (0.35 + 0.65 * easedOpen) * (1 + 0.16 * node.HoverAlpha)
+					node.Holder.Position = UDim2.fromOffset(math.round(finalPos.X), math.round(finalPos.Y))
+					node.Scale.Scale = s
+					node.Btn.Rotation = safeClamp(node.Offset.X * 0.25, -4, 4)
+
+					node.Btn.BackgroundColor3 = THEME.Background:Lerp(THEME.Card, node.HoverAlpha * 0.45)
+					node.Btn.BackgroundTransparency = 1 - easedOpen * (1 - bgTrans)
+					node.Stroke.Color = THEME.Outlines:Lerp(THEME.Accent, node.HoverAlpha)
+					node.Stroke.Thickness = 1 + 0.7 * node.HoverAlpha
+					node.Stroke.Transparency = 1 - easedOpen
+					if node.DoubleItem and node.DoubleItem.stroke then
+						node.DoubleItem.stroke.Transparency = 1 - easedOpen
+					end
+
+					if node.Icon then
+						node.Icon.ImageColor3 = THEME.Text:Lerp(THEME.Accent, node.HoverAlpha * 0.7)
+						node.Icon.ImageTransparency = 1 - easedOpen
+					end
+					if node.Letter then
+						node.Letter.TextColor3 = THEME.Text:Lerp(THEME.Accent, node.HoverAlpha * 0.85)
+						node.Letter.TextTransparency = 1 - easedOpen
+					end
+
+					node.NamePill.BackgroundColor3 = THEME.Input
+					node.NamePill.BackgroundTransparency = 1 - easedOpen * (1 - inpTrans)
+					node.PillStroke.Color = THEME.Outlines:Lerp(THEME.Accent, node.HoverAlpha)
+					node.PillStroke.Transparency = 1 - easedOpen
+					node.NameLbl.TextColor3 = THEME.TextMuted:Lerp(THEME.Text, node.HoverAlpha)
+					node.NameLbl.TextTransparency = 1 - easedOpen
+
+					local v = finalPos - mouseLocal
+					local dist = v.Magnitude
+					local visCircleR = node.BaseRadius * s
+					if dist > visCircleR + 6 then
+						local ldir = v / dist
+						local startPt = mouseLocal + ldir * 7
+						local endPt = finalPos - ldir * (visCircleR + 2)
+						local baseLineCol = THEME.Outlines:Lerp(THEME.TextMuted, 0.35)
+						local lineCol = baseLineCol:Lerp(THEME.Accent, node.HoverAlpha)
+						local lineThick = 1.2 + 1.3 * node.HoverAlpha
+						local lineTrans = 1 - easedOpen * (0.45 + 0.5 * node.HoverAlpha)
+						drawLineSegment(node.Line, startPt, endPt, lineThick, lineCol, lineTrans)
+					else
+						node.Line.Visible = false
+					end
+				end
+			elseif viewMode == "Tab" then
+				tabAnimAlpha = math.min(1, tabAnimAlpha + dt * (1 / 0.18))
+				local easedTab = 1 - ((1 - tabAnimAlpha) ^ 3)
+
+				local hubR = 43
+				local distToHub = (mouseLocal - hubTargetPos).Magnitude
+				local isHubHov = isOpen and (distToHub <= hubR * 1.18)
+				hubHoverAlpha = hubHoverAlpha + ((isHubHov and 1 or 0) - hubHoverAlpha) * math.min(1, dt * 15)
+
+				local hScale = (0.55 + 0.45 * easedTab) * (1 + 0.12 * hubHoverAlpha)
+				hubHolder.Position = UDim2.fromOffset(math.round(hubTargetPos.X), math.round(hubTargetPos.Y))
+				hubScale.Scale = hScale
+
+				hubButton.BackgroundColor3 = THEME.Background:Lerp(THEME.Card, hubHoverAlpha * 0.45)
+				hubButton.BackgroundTransparency = bgTrans
+				hubStroke.Color = THEME.Outlines:Lerp(THEME.Accent, hubHoverAlpha)
+				hubStroke.Thickness = 1 + 0.7 * hubHoverAlpha
+				htpStroke.Color = THEME.Outlines:Lerp(THEME.Accent, hubHoverAlpha)
+
+				if not usingWingScroll and #activePods > 0 then
+					local marginX, marginY = 18, 18
+
+					for _, pod in ipairs(activePods) do
+						if not pod.IsDragging then
+							local rel = pod.Pos - hubTargetPos
+							local leashX = math.max(10, pod.BaseDistX + 36, (sw * 0.5 - pod.Size.X * 0.5 - 28) * 0.78)
+							local leashY = math.max(10, pod.BaseDistY + 36, (sh * 0.5 - pod.Size.Y * 0.5 - 28) * 0.78)
+							local norm = math.sqrt((rel.X / leashX) ^ 2 + (rel.Y / leashY) ^ 2)
+							if norm > 1.0 then
+								local boundaryPt = hubTargetPos + rel / norm
+								local pull = boundaryPt - pod.Pos
+								pod.Vel = pod.Vel + pull * (40 * dt)
+							end
+						end
+					end
+
+					local podGapPad = 14
+					for i = 1, #activePods - 1 do
+						local a = activePods[i]
+						for j = i + 1, #activePods do
+							local b = activePods[j]
+							local diff = b.Pos - a.Pos
+							local minX = (a.Size.X + b.Size.X) * 0.5 + podGapPad
+							local minY = (a.Size.Y + b.Size.Y) * 0.5 + podGapPad
+							local ox = minX - math.abs(diff.X)
+							local oy = minY - math.abs(diff.Y)
+							if ox > 0 and oy > 0 then
+								local push
+								if ox < oy then
+									local sx = (diff.X >= 0) and 1 or -1
+									if math.abs(diff.X) < 0.01 then sx = 1 end
+									push = Vector2.new(sx * ox, 0)
+								else
+									local sy = (diff.Y >= 0) and 1 or -1
+									if math.abs(diff.Y) < 0.01 then sy = 1 end
+									push = Vector2.new(0, sy * oy)
+								end
+
+								if a.IsDragging and not b.IsDragging then
+									b.Vel = b.Vel + push * (28 * dt)
+									b.Pos = b.Pos + push * math.min(1, dt * 14)
+								elseif b.IsDragging and not a.IsDragging then
+									a.Vel = a.Vel - push * (28 * dt)
+									a.Pos = a.Pos - push * math.min(1, dt * 14)
+								elseif not a.IsDragging and not b.IsDragging then
+									a.Vel = a.Vel - push * (16 * dt)
+									b.Vel = b.Vel + push * (16 * dt)
+									a.Pos = a.Pos - push * (0.5 * math.min(1, dt * 10))
+									b.Pos = b.Pos + push * (0.5 * math.min(1, dt * 10))
+								end
+							end
+						end
+					end
+
+					for _, pod in ipairs(activePods) do
+						if not pod.IsDragging then
+							local diff = pod.Pos - hubTargetPos
+							local minX = (pod.Size.X * 0.5) + 56
+							local minY = (pod.Size.Y * 0.5) + 64
+							local ox = minX - math.abs(diff.X)
+							local oy = minY - math.abs(diff.Y)
+							if ox > 0 and oy > 0 then
+								local push
+								if ox < oy then
+									local sx = (diff.X >= 0) and 1 or -1
+									push = Vector2.new(sx * ox, 0)
+								else
+									local sy = (diff.Y >= 0) and 1 or -1
+									push = Vector2.new(0, sy * oy)
+								end
+								pod.Vel = pod.Vel + push * (20 * dt)
+								pod.Pos = pod.Pos + push * math.min(1, dt * 10)
+							end
+						end
+					end
+
+					local damp = math.exp(-9.5 * dt)
+					for _, pod in ipairs(activePods) do
+						if not pod.IsDragging then
+							pod.Vel = pod.Vel * damp
+							if pod.Vel.Magnitude < 0.4 then pod.Vel = Vector2.zero end
+							pod.Pos = pod.Pos + pod.Vel * dt
+							pod.Pos = Vector2.new(
+								safeClamp(pod.Pos.X, marginX + pod.Size.X * 0.5, sw - marginX - pod.Size.X * 0.5),
+								safeClamp(pod.Pos.Y, marginY + pod.Size.Y * 0.5, sh - marginY - pod.Size.Y * 0.5)
+							)
+						end
+						local dispPos = hubTargetPos + (pod.Pos - hubTargetPos) * (0.82 + 0.18 * easedTab)
+						pod.Holder.Position = UDim2.fromOffset(math.round(dispPos.X), math.round(dispPos.Y))
+					end
+				end
+
+				local rootAbsPos = radialRoot.AbsolutePosition
+				local hubRadiusActual = hubR * hScale
+
+				for _, pod in ipairs(activePods) do
+					local pAbsPos = (pod.Holder.AbsolutePosition - rootAbsPos) / radialScaleVal
+					local pAbsSize = pod.Holder.AbsoluteSize / radialScaleVal
+					local podCenter = pAbsPos + pAbsSize * 0.5
+
+					local isPodHov = isOpen
+						and mouseLocal.X >= pAbsPos.X and mouseLocal.X <= pAbsPos.X + pAbsSize.X
+						and mouseLocal.Y >= pAbsPos.Y and mouseLocal.Y <= pAbsPos.Y + pAbsSize.Y
+					pod.HoverAlpha = pod.HoverAlpha + ((isPodHov and 1 or 0) - pod.HoverAlpha) * math.min(1, dt * 15)
+
+					if pod.Block and pod.Block.Stroke then
+						pod.Block.Stroke.Enabled = true
+						pod.Block.Stroke.Thickness = 1 + 0.6 * pod.HoverAlpha
+						pod.Block.Stroke.Color = THEME.Outlines:Lerp(THEME.Accent, pod.HoverAlpha)
+					end
+
+					local offscreenFade = 1
+					if usingWingScroll then
+						if podCenter.Y < 20 or podCenter.Y > sh - 20 then
+							offscreenFade = 0
+						end
+					end
+
+					local dirToPod = podCenter - hubTargetPos
+					local dist = dirToPod.Magnitude
+					if dist > hubRadiusActual + 8 and offscreenFade > 0.05 then
+						local dx = dirToPod.X
+						local dy = dirToPod.Y
+						local tx = (math.abs(dx) > 1e-4) and ((pAbsSize.X * 0.5) / math.abs(dx)) or 1e9
+						local ty = (math.abs(dy) > 1e-4) and ((pAbsSize.Y * 0.5) / math.abs(dy)) or 1e9
+						local tEdge = math.min(tx, ty)
+						local podEdgePt = podCenter - dirToPod * tEdge
+						local toEdge = podEdgePt - hubTargetPos
+						if toEdge.Magnitude > hubRadiusActual + 6 then
+							local u = toEdge.Unit
+							local startPt = hubTargetPos + u * (hubRadiusActual + 3)
+							local endPt = podEdgePt - u * 3
+							local boost = math.max(pod.HoverAlpha, hubHoverAlpha * 0.75)
+							local baseLineCol = THEME.Outlines:Lerp(THEME.TextMuted, 0.35)
+							local lineCol = baseLineCol:Lerp(THEME.Accent, boost)
+							local lineThick = 1.2 + 1.2 * boost
+							local lineTrans = 1 - easedTab * (0.45 + 0.5 * boost) * offscreenFade
+							drawLineSegment(pod.Line, startPt, endPt, lineThick, lineCol, lineTrans)
+						else
+							pod.Line.Visible = false
+						end
+					else
+						pod.Line.Visible = false
+					end
+				end
+			end
+		end)
+	end
+
+	local function openRadial()
+		if not ctx.RadialEnabled or isOpen or ctx.Window.IsEditMode or ctx.IsRadialDestroyed then return end
+		isOpen = true
+
+		prevMouseIcon = UIS.MouseIconEnabled
+		prevMouseBehavior = UIS.MouseBehavior
+		prevMousePos = getMouseLocal()
+
+		radialBackdrop.Visible = true
+		radialBackdrop.Active = true
+		radialBackdrop.Modal = true
+		radialRoot.Visible = true
+		radialBlur.Enabled = true
+
+		CAS:BindAction("AxiomRadialSink", function()
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.UserInputType.MouseButton2, Enum.UserInputType.MouseButton3)
+
+		if not mouseUnlockBound then
+			mouseUnlockBound = true
+			RS:BindToRenderStep("AxiomRadialMouseUnlock", Enum.RenderPriority.Last.Value, function()
+				UIS.MouseIconEnabled = true
+				UIS.MouseBehavior = Enum.MouseBehavior.Default
+			end)
+		end
+
+		if savedTab and table.find(ctx.Window.Tabs, savedTab) then
+			openTabInRadial(savedTab)
+		else
+			savedTab = nil
+			viewMode = "Wheel"
+			tabViewLayer.Visible = false
+			wheelLayer.Visible = true
+			buildWheelNodes()
+		end
+
+		startRadialLoop()
+	end
+
+	local function closeRadial(instant)
+		if not isOpen and not instant then return end
+		ctx.Window.CloseAllPopups(false)
+		local focusedTB = UIS:GetFocusedTextBox()
+		if focusedTB and focusedTB:IsDescendantOf(radialRoot) then
+			focusedTB:ReleaseFocus()
+		end
+
+		if viewMode == "Tab" then
+			saveCurrentPodPositions()
+		end
+
+		isOpen = false
+		radialBackdrop.Modal = false
+		radialBackdrop.Active = false
+		unbindMouseUnlock()
+		restoreMouseState()
+
+		if viewMode == "Tab" then
+			restoreBorrowedBlocks()
+			tabViewLayer.Visible = false
+		end
+
+		if instant then
+			openAlpha = 0
+			finishClose()
+		else
+			startRadialLoop()
+		end
+	end
+
+	function ctx.SetRadialHeld(held)
+		if ctx.IsRadialDestroyed then return end
+		if held then
+			if not ctx.RadialEnabled or isHeld then return end
+			isHeld = true
+			openRadial()
+		else
+			if not isHeld and not isOpen then return end
+			isHeld = false
+			closeRadial(false)
+		end
+	end
+
+	function ctx.ToggleRadial()
+		if ctx.IsRadialDestroyed or not ctx.RadialEnabled then return end
+		if isOpen then
+			isHeld = false
+			closeRadial(false)
+		else
+			isHeld = true
+			openRadial()
+		end
+	end
+
+	function ctx.ForceCloseRadial(destroyCleanup)
+		isHeld = false
+		if destroyCleanup then
+			ctx.IsRadialDestroyed = true
+		end
+		closeRadial(true)
+	end
+
+	ctx.TrackConnection(ctx.screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if isOpen and viewMode == "Tab" then
+			scheduleRelayoutPods()
+		end
+	end))
 end
 
 local function attachColorPicker(ctx, previewBox, initialColor, callback, reg)
@@ -2198,10 +3748,10 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback, reg)
 		local absX = math.round(previewBox.AbsolutePosition.X + previewBox.AbsoluteSize.X + 10)
 		local absY = math.round(previewBox.AbsolutePosition.Y)
 		if sw > 0 then
-			absX = math.clamp(absX, 184, math.max(184, sw - 4))
+			absX = safeClamp(absX, 184, math.max(184, sw - 4))
 		end
 		if sh > 0 then
-			absY = math.clamp(absY, 4, math.max(4, sh - 248))
+			absY = safeClamp(absY, 4, math.max(4, sh - 248))
 		end
 		return absX, absY
 	end
@@ -2532,22 +4082,22 @@ local function attachColorPicker(ctx, previewBox, initialColor, callback, reg)
 	return api
 end
 
-local function createElementBase(ctx, blockContainer, height)
+local function createElementBase(ctx, blockContainer, height, strokeKind, bgKey, transKey)
 	local elContainer = Instance.new("Frame")
 	elContainer.Name = "ElementContainer"
-	elContainer.Size = UDim2.new(1, 0, 0, height or 38)
+	elContainer.Size = UDim2.new(1, 0, 0, height or 24)
 	elContainer.BorderSizePixel = 0
 	elContainer.LayoutOrder = 2
 	elContainer.Parent = blockContainer
-	ctx.ApplyTheme(elContainer, "Element", "BackgroundColor3")
-	ctx.ApplyTheme(elContainer, "ElementTrans", "BackgroundTransparency")
+	ctx.ApplyTheme(elContainer, bgKey or "Element", "BackgroundColor3")
+	ctx.ApplyTheme(elContainer, transKey or "ElementTrans", "BackgroundTransparency")
 
 	local corner = Instance.new("UICorner")
 	corner.Parent = elContainer
 	ctx.RegisterCorner(corner, "Element")
 
-	ctx.AttachStroke(elContainer, "Element", "Element")
-	return elContainer
+	local stroke = ctx.AttachStroke(elContainer, strokeKind or "Element", "Element")
+	return elContainer, stroke
 end
 
 local function buildDropdownElement(ctx, reg, dropConfig)
@@ -2570,7 +4120,6 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	local maxSelections = dropConfig.MaxSelections or math.huge
 	local defaultOpt = dropConfig.Default
 	local isMulti = dropConfig.Multi or false
-	local isSearch = dropConfig.Search or false
 
 	local parsedOptions = {}
 	local optionNames = {}
@@ -2596,121 +4145,66 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 
 	local selectedItems = isMulti and {} or nil
 	local selectedItem = nil
-	local customWidthFrac = nil
 
-	local container = createElementBase(ctx, reg.Container, 38)
+	local ELEMENT_H = 24
+	local ROW_H = 22
+
+	local selectedBox, selectedBoxStroke = createElementBase(ctx, reg.Container, ELEMENT_H, "Always", "Element", "ElementTrans")
+	selectedBox.Name = "DropdownBox"
 
 	local topBar = Instance.new("TextButton")
 	topBar.Size = UDim2.fromScale(1, 1)
 	topBar.BackgroundTransparency = 1
 	topBar.Text = ""
-	topBar.Parent = container
+	topBar.ZIndex = 3
+	topBar.Parent = selectedBox
 	ctx.TrackClickGuard(topBar)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(0.52, -15, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
-	label.BackgroundTransparency = 1
-	label.TextSize = 13
-	label.TextTruncate = Enum.TextTruncate.None
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = dropName
-	label.Visible = hasName
-	label.ZIndex = 2
-	label.Parent = topBar
-	ctx.ApplyTheme(label, "Text", "TextColor3")
-	ctx.ApplyTheme(label, "TextFont", "Font")
-
-	local selectedBox = Instance.new("Frame")
-	selectedBox.Size = UDim2.new(0.44, 0, 0, 28)
-	selectedBox.AnchorPoint = Vector2.new(1, 0.5)
-	selectedBox.Position = UDim2.new(1, -7, 0.5, 0)
-	selectedBox.BorderSizePixel = 0
-	selectedBox.ZIndex = 4
-	selectedBox.Parent = topBar
-	ctx.ApplyTheme(selectedBox, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(selectedBox, "InputTrans", "BackgroundTransparency")
-
-	local sbCorner = Instance.new("UICorner")
-	sbCorner.Parent = selectedBox
-	ctx.RegisterCorner(sbCorner, "Element")
-	local selectedBoxStroke = ctx.AttachStroke(selectedBox, "Element", "Element")
-
-	local resizeHandle = Instance.new("TextButton")
-	resizeHandle.Name = "ResizeHandle"
-	resizeHandle.Size = UDim2.new(0, 16, 1, 0)
-	resizeHandle.Position = UDim2.new(0, 0, 0, 0)
-	resizeHandle.BackgroundTransparency = 1
-	resizeHandle.Text = ""
-	resizeHandle.AutoButtonColor = false
-	resizeHandle.Active = true
-	resizeHandle.ZIndex = 6
-	resizeHandle.Parent = selectedBox
-	ctx.TrackClickGuard(resizeHandle)
-
-	local rArrowTop = Instance.new("Frame")
-	rArrowTop.Size = UDim2.new(0, 5, 0, 1)
-	rArrowTop.Position = UDim2.new(0.5, 0, 0.5, -2)
-	rArrowTop.AnchorPoint = Vector2.new(0.5, 0.5)
-	rArrowTop.Rotation = -45
-	rArrowTop.BorderSizePixel = 0
-	rArrowTop.Parent = resizeHandle
-	ctx.ApplyTheme(rArrowTop, "TextMuted", "BackgroundColor3")
-
-	local rArrowBot = Instance.new("Frame")
-	rArrowBot.Size = UDim2.new(0, 5, 0, 1)
-	rArrowBot.Position = UDim2.new(0.5, 0, 0.5, 2)
-	rArrowBot.AnchorPoint = Vector2.new(0.5, 0.5)
-	rArrowBot.Rotation = 45
-	rArrowBot.BorderSizePixel = 0
-	rArrowBot.Parent = resizeHandle
-	ctx.ApplyTheme(rArrowBot, "TextMuted", "BackgroundColor3")
 
 	local arrow = Instance.new("ImageLabel")
 	arrow.Size = UDim2.new(0, 14, 0, 14)
 	arrow.AnchorPoint = Vector2.new(1, 0.5)
-	arrow.Position = UDim2.new(1, -8, 0.5, 0)
+	arrow.Position = UDim2.new(1, -10, 0.5, 0)
 	arrow.BackgroundTransparency = 1
-	arrow.Image = "rbxassetid://10709790948"
-	arrow.Rotation = 180
-	arrow.ZIndex = 5
+	arrow.Image = CHEVRON_DOWN_ICON_ID
+	arrow.Rotation = 0
+	arrow.ZIndex = 4
 	arrow.Parent = selectedBox
 	ctx.ApplyTheme(arrow, "TextMuted", "ImageColor3")
 
 	local selectedIcon = Instance.new("ImageLabel")
 	selectedIcon.Size = UDim2.new(0, 16, 0, 16)
 	selectedIcon.AnchorPoint = Vector2.new(0, 0.5)
-	selectedIcon.Position = UDim2.new(0, 18, 0.5, 0)
+	selectedIcon.Position = UDim2.new(0, 10, 0.5, 0)
 	selectedIcon.BackgroundTransparency = 1
 	selectedIcon.ScaleType = Enum.ScaleType.Fit
 	selectedIcon.Visible = false
-	selectedIcon.ZIndex = 5
+	selectedIcon.ZIndex = 4
 	selectedIcon.Parent = selectedBox
 
 	local selectedText = Instance.new("TextLabel")
-	selectedText.Size = UDim2.new(1, -36, 1, 0)
-	selectedText.Position = UDim2.new(0, 16, 0, 0)
+	selectedText.Size = UDim2.new(1, -42, 1, 0)
+	selectedText.Position = UDim2.new(0, 10, 0, 0)
 	selectedText.BackgroundTransparency = 1
 	selectedText.TextSize = 12
-	selectedText.Text = "Select..."
-	selectedText.TextXAlignment = Enum.TextXAlignment.Center
-	selectedText.TextTruncate = Enum.TextTruncate.AtEnd
-	selectedText.ZIndex = 5
+	selectedText.Text = dropName
+	selectedText.TextXAlignment = Enum.TextXAlignment.Left
+	selectedText.TextTruncate = Enum.TextTruncate.None
+	selectedText.ZIndex = 4
 	selectedText.Parent = selectedBox
-	ctx.ApplyTheme(selectedText, "Text", "TextColor3")
+	ctx.ApplyTheme(selectedText, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(selectedText, "TextFont", "Font")
 
-	-- Lazy popup state
 	local popupBuilt = false
 	local popupDirty = true
 	local isOpen = false
 	local animToken = 0
 	local isAnimatingPopup = false
-	local dropPopup, dropClip, headerBtn, headerArrow, headerIcon, headerText, dividerLine, scroll, scrollLayout, scrollPad, searchInputBar, sf
+	local dropPopup, dropClip, headerBar, searchClickCatcher, searchBox, arrowCloseBtn, headerArrow, headerIcon, headerText, dividerLine, scroll, scrollLayout, scrollPad, noResultsLabel
 	local optionRows = {}
 	local optionConns = {}
 	local popupZLayers = {}
 	local lastDropX, lastDropY, lastPopupBoxW, lastPopupBoxH, currentTargetH = 0, 0, 0, 0, 0
+	local currentVisibleCount = #parsedOptions
 
 	local function setDropdownZIndex(baseZ)
 		if not popupBuilt then return end
@@ -2720,43 +4214,61 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end
 		for _, row in ipairs(optionRows) do
 			row.Btn.ZIndex = baseZ + 2
-			row.Label.ZIndex = baseZ + 3
-			if row.Icon then row.Icon.ZIndex = baseZ + 3 end
+			row.HoverBg.ZIndex = baseZ + 2
+			row.SelBg.ZIndex = baseZ + 3
+			if row.Icon then row.Icon.ZIndex = baseZ + 4 end
+			row.Label.ZIndex = baseZ + 4
+			row.Check.ZIndex = baseZ + 4
 		end
 	end
 
-	local function syncHeaderDisplay(txt)
-		selectedText.Text = txt
-		if headerText then
-			headerText.Text = txt
-		end
-		local ic = (not isMulti and selectedItem) and optionIconMap[selectedItem] or nil
-		if ic and ic ~= "" then
-			selectedIcon.Image = ic
-			selectedIcon.Visible = not isOpen
-			selectedText.Position = UDim2.new(0, 38, 0, 0)
-			selectedText.Size = UDim2.new(1, -58, 1, 0)
-			selectedText.TextXAlignment = Enum.TextXAlignment.Left
-
-			if headerIcon then
-				headerIcon.Image = ic
-				headerIcon.Visible = true
-				headerText.Position = UDim2.new(0, 26, 0, 0)
-				headerText.Size = UDim2.new(1, -48, 1, 0)
-				headerText.TextXAlignment = Enum.TextXAlignment.Left
-			end
+	local function hasSelectionNow()
+		if isMulti then
+			return #selectedItems > 0
 		else
-			selectedIcon.Visible = false
-			selectedText.Position = UDim2.new(0, 16, 0, 0)
-			selectedText.Size = UDim2.new(1, -36, 1, 0)
-			selectedText.TextXAlignment = Enum.TextXAlignment.Center
+			return selectedItem ~= nil
+		end
+	end
 
+	local function getDisplayText()
+		if hasSelectionNow() then
+			local selStr = isMulti and table.concat(selectedItems, ", ") or selectedItem
+			return hasName and (dropName .. " | " .. selStr) or selStr
+		end
+		return dropName
+	end
+
+	local function syncHeaderDisplay()
+		local isSel = hasSelectionNow()
+		local rawTxt = getDisplayText()
+		local font = Enum.Font[ctx.THEME.TextFont] or Enum.Font.Gotham
+		local sc = reg.GetScale(selectedBox)
+		local availW = selectedText.AbsoluteSize.X / sc
+		if availW <= 8 then
+			availW = (selectedBox.AbsoluteSize.X / sc) - 42
+		end
+
+		local dispTxt
+		if availW > 8 then
+			dispTxt = truncateTwoDots(rawTxt, font, 12, availW - 2)
+		else
+			dispTxt = rawTxt
+			reg.MarkDirty()
+		end
+
+		selectedText.Text = dispTxt
+		selectedIcon.Visible = false
+		selectedText.Position = UDim2.new(0, 10, 0, 0)
+		selectedText.Size = UDim2.new(1, -42, 1, 0)
+		ctx.ApplyTheme(selectedText, isSel and "Text" or "TextMuted", "TextColor3")
+		if headerText then
+			headerText.Text = dispTxt
+			ctx.ApplyTheme(headerText, isSel and "Text" or "TextMuted", "TextColor3")
 			if headerIcon then
 				headerIcon.Visible = false
-				headerText.Position = UDim2.new(0, 6, 0, 0)
-				headerText.Size = UDim2.new(1, -26, 1, 0)
-				headerText.TextXAlignment = Enum.TextXAlignment.Center
 			end
+			headerText.Position = UDim2.new(0, 10, 0, 0)
+			headerText.Size = UDim2.new(1, -42, 1, 0)
 		end
 	end
 
@@ -2768,17 +4280,23 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 					table.insert(selectedItems, oName)
 				end
 			end
-			if #selectedItems > 0 then
-				syncHeaderDisplay(table.concat(selectedItems, ", "))
-			end
 		elseif not isMulti then
 			local oName = parseDropdownOption(defaultOpt, iconMap)
 			if table.find(optionNames, oName) then
 				selectedItem = oName
-				syncHeaderDisplay(oName)
 			end
 		end
 	end
+	syncHeaderDisplay()
+
+	reg.RegisterSync(syncHeaderDisplay)
+	ctx.TrackConnection(selectedBox:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if not ctx.IsZooming and reg.IsVisible(selectedBox) then
+			syncHeaderDisplay()
+		end
+	end))
+	ctx.TrackConnection(selectedText:GetPropertyChangedSignal("Font"):Connect(syncHeaderDisplay))
+	task.defer(syncHeaderDisplay)
 
 	local function updateVisuals()
 		if not popupBuilt then return end
@@ -2786,10 +4304,11 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 			local isSel = (isMulti and table.find(selectedItems, row.Name) ~= nil) or (not isMulti and selectedItem == row.Name)
 			if row.IsSelected ~= isSel then
 				row.IsSelected = isSel
+				row.Check.Visible = isSel
 				if isOpen then
-					ctx.TweenTheme(row.Label, isSel and "Accent" or "Text", "TextColor3", T_FAST)
+					ctx.PlayTween(row.SelBg, T_FAST, { BackgroundTransparency = isSel and 0.72 or 1 })
 				else
-					ctx.ApplyTheme(row.Label, isSel and "Accent" or "Text", "TextColor3")
+					row.SelBg.BackgroundTransparency = isSel and 0.72 or 1
 				end
 			end
 		end
@@ -2808,6 +4327,34 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		SyncPosition = nil
 	}
 
+	local function computePopupHeight(boxH, countOverride)
+		local total = (countOverride ~= nil) and countOverride or currentVisibleCount
+		local visibleCount = math.clamp(total, 1, 5)
+		return boxH + 1 + (visibleCount * ROW_H)
+	end
+
+	local function filterOptions(query, animateResize)
+		if not popupBuilt then return end
+		local q = string.lower(tostring(query or "")):match("^%s*(.-)%s*$") or ""
+		local visibleCount = 0
+		for _, row in ipairs(optionRows) do
+			local match = (q == "") or (string.find(row.LowerName, q, 1, true) ~= nil)
+			row.Btn.Visible = match
+			if match then
+				visibleCount = visibleCount + 1
+			end
+		end
+		if noResultsLabel then
+			noResultsLabel.Visible = (visibleCount == 0)
+		end
+		currentVisibleCount = visibleCount
+		scroll.CanvasPosition = Vector2.zero
+		if animateResize and isOpen then
+			currentTargetH = computePopupHeight(lastPopupBoxH, currentVisibleCount)
+			ctx.PlayTween(dropPopup, T_FAST, { Size = UDim2.new(0, lastPopupBoxW, 0, currentTargetH) })
+		end
+	end
+
 	local function closeDropdown()
 		if not isOpen then return end
 		isOpen = false
@@ -2818,21 +4365,33 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		ctx.UnregisterOpenPopup(popupRecord)
 
 		if dropPopup then
+			if searchBox then
+				if searchBox:IsFocused() then
+					searchBox:ReleaseFocus()
+				end
+				searchBox.ClipsDescendants = false
+				searchBox.Visible = false
+				searchBox.Text = ""
+			end
+			if searchClickCatcher then
+				searchClickCatcher.Visible = false
+			end
+			if headerText then
+				headerText.Visible = true
+			end
+
 			local closeTween = ctx.PlayTween(dropPopup, T_MED, { Size = UDim2.new(0, lastPopupBoxW, 0, lastPopupBoxH) })
-			ctx.PlayTween(arrow, T_MED, { Rotation = 180 })
-			ctx.PlayTween(headerArrow, T_MED, { Rotation = 180 })
+			ctx.PlayTween(arrow, T_MED, { Rotation = 0 })
+			ctx.PlayTween(headerArrow, T_MED, { Rotation = 0 })
 			closeTween.Completed:Once(function()
 				if myToken ~= animToken or isOpen then return end
 				isAnimatingPopup = false
 				dropPopup.Visible = false
-				ctx.ApplyTheme(selectedBox, "InputTrans", "BackgroundTransparency")
+				ctx.ApplyTheme(selectedBox, "ElementTrans", "BackgroundTransparency")
 				selectedText.Visible = true
-				if not isMulti and selectedItem and optionIconMap[selectedItem] then
-					selectedIcon.Visible = true
-				end
+				selectedIcon.Visible = false
 				arrow.Visible = true
-				resizeHandle.Visible = true
-				selectedBoxStroke.Enabled = (ctx.THEME.InternalOutlines == "Only Elements" or ctx.THEME.InternalOutlines == "All")
+				selectedBoxStroke.Enabled = true
 			end)
 		else
 			isAnimatingPopup = false
@@ -2855,15 +4414,12 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 			if math.abs(curW - lastPopupBoxW) > 1 or math.abs(curH - lastPopupBoxH) > 1 then
 				lastPopupBoxW = curW
 				lastPopupBoxH = curH
-				local visibleCount = math.clamp(#parsedOptions, 1, 5)
-				local extraH = isSearch and 34 or 0
-				currentTargetH = curH + 3 + (visibleCount * 26) + 6 + extraH
+				currentTargetH = computePopupHeight(curH)
 				dropPopup.Size = UDim2.new(0, curW, 0, currentTargetH)
-				headerBtn.Size = UDim2.new(1, 0, 0, curH)
-				dividerLine.Position = UDim2.new(0.5, 0, 0, curH)
-				scroll.Position = UDim2.new(0, 0, 0, curH + 3)
-				scroll.Size = UDim2.new(1, 0, 1, -(curH + 5 + extraH))
-				if sf then sf.Position = UDim2.new(0.5, 0, 0, currentTargetH - 6) end
+				headerBar.Size = UDim2.new(1, 0, 0, curH)
+				dividerLine.Position = UDim2.new(0, 0, 0, curH)
+				scroll.Position = UDim2.new(0, 0, 0, curH + 1)
+				scroll.Size = UDim2.new(1, 0, 1, -(curH + 1))
 			end
 		end
 	end
@@ -2884,76 +4440,90 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		for idx, opt in ipairs(parsedOptions) do
 			local btn = Instance.new("TextButton")
 			btn.Name = "Option_" .. tostring(idx)
-			btn.Size = UDim2.new(1, 0, 0, 24)
+			btn.Size = UDim2.new(1, 0, 0, ROW_H)
 			btn.BackgroundTransparency = 1
 			btn.BorderSizePixel = 0
 			btn.AutoButtonColor = false
 			btn.Text = ""
+			btn.LayoutOrder = idx
 			btn.ZIndex = baseZ + 2
 			btn.Parent = scroll
 			ctx.TrackClickGuard(btn)
 
-			local btnC = Instance.new("UICorner")
-			btnC.Parent = btn
-			ctx.RegisterCorner(btnC, "Element")
+			local hoverBg = Instance.new("Frame")
+			hoverBg.Size = UDim2.fromScale(1, 1)
+			hoverBg.BorderSizePixel = 0
+			hoverBg.BackgroundTransparency = 1
+			hoverBg.ZIndex = baseZ + 2
+			hoverBg.Parent = btn
+			ctx.ApplyTheme(hoverBg, "ElementHover", "BackgroundColor3")
 
-			local textLbl, img
-			if hasAnyIcon then
-				local bPad = Instance.new("UIPadding")
-				bPad.PaddingLeft, bPad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
-				bPad.Parent = btn
+			local selBg = Instance.new("Frame")
+			selBg.Size = UDim2.fromScale(1, 1)
+			selBg.BorderSizePixel = 0
+			selBg.BackgroundTransparency = 1
+			selBg.ZIndex = baseZ + 3
+			selBg.Parent = btn
+			ctx.ApplyTheme(selBg, "Accent", "BackgroundColor3")
 
-				if opt.Icon ~= "" then
-					img = Instance.new("ImageLabel")
-					img.Size = UDim2.new(0, 16, 0, 16)
-					img.Position = UDim2.new(0, 0, 0.5, 0)
-					img.AnchorPoint = Vector2.new(0, 0.5)
-					img.BackgroundTransparency = 1
-					img.ScaleType = Enum.ScaleType.Fit
-					img.Image = opt.Icon
-					img.ZIndex = baseZ + 3
-					img.Parent = btn
-				end
-
-				textLbl = Instance.new("TextLabel")
-				textLbl.Size = UDim2.new(1, -22, 1, 0)
-				textLbl.Position = UDim2.new(0, 22, 0, 0)
-				textLbl.BackgroundTransparency = 1
-				textLbl.TextSize = 12
-				textLbl.Text = opt.Name
-				textLbl.TextXAlignment = Enum.TextXAlignment.Left
-				textLbl.TextTruncate = Enum.TextTruncate.AtEnd
-				textLbl.ZIndex = baseZ + 3
-				textLbl.Parent = btn
-			else
-				textLbl = Instance.new("TextLabel")
-				textLbl.Size = UDim2.fromScale(1, 1)
-				textLbl.BackgroundTransparency = 1
-				textLbl.TextSize = 12
-				textLbl.Text = opt.Name
-				textLbl.TextXAlignment = Enum.TextXAlignment.Center
-				textLbl.TextTruncate = Enum.TextTruncate.AtEnd
-				textLbl.ZIndex = baseZ + 3
-				textLbl.Parent = btn
+			local img
+			if hasAnyIcon and opt.Icon ~= "" then
+				img = Instance.new("ImageLabel")
+				img.Size = UDim2.new(0, 16, 0, 16)
+				img.Position = UDim2.new(0, 10, 0.5, 0)
+				img.AnchorPoint = Vector2.new(0, 0.5)
+				img.BackgroundTransparency = 1
+				img.ScaleType = Enum.ScaleType.Fit
+				img.Image = opt.Icon
+				img.ZIndex = baseZ + 4
+				img.Parent = btn
 			end
+
+			local textOffset = (hasAnyIcon and opt.Icon ~= "") and 32 or 10
+			local textLbl = Instance.new("TextLabel")
+			textLbl.Size = UDim2.new(1, -(textOffset + 28), 1, 0)
+			textLbl.Position = UDim2.new(0, textOffset, 0, 0)
+			textLbl.BackgroundTransparency = 1
+			textLbl.TextSize = 12
+			textLbl.Text = opt.Name
+			textLbl.TextXAlignment = Enum.TextXAlignment.Left
+			textLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			textLbl.ZIndex = baseZ + 4
+			textLbl.Parent = btn
 			ctx.ApplyTheme(textLbl, "TextFont", "Font")
 			ctx.ApplyTheme(textLbl, "Text", "TextColor3")
 
-			table.insert(optionRows, {
+			local checkImg = Instance.new("ImageLabel")
+			checkImg.Size = UDim2.new(0, 14, 0, 14)
+			checkImg.AnchorPoint = Vector2.new(1, 0.5)
+			checkImg.Position = UDim2.new(1, -10, 0.5, 0)
+			checkImg.BackgroundTransparency = 1
+			checkImg.Image = CHECK_ICON_ID
+			checkImg.Visible = false
+			checkImg.ZIndex = baseZ + 4
+			checkImg.Parent = btn
+			ctx.ApplyTheme(checkImg, "Text", "ImageColor3")
+
+			local row = {
 				Btn = btn,
+				HoverBg = hoverBg,
+				SelBg = selBg,
 				Label = textLbl,
 				Icon = img,
+				Check = checkImg,
 				Name = opt.Name,
 				LowerName = string.lower(opt.Name),
 				IsSelected = false
-			})
+			}
+			table.insert(optionRows, row)
 
 			table.insert(optionConns, btn.MouseEnter:Connect(function()
-				ctx.ApplyTheme(btn, "ElementHover", "BackgroundColor3")
-				ctx.PlayTween(btn, T_FAST, { BackgroundTransparency = ctx.THEME.ElementTrans })
+				if not row.IsSelected then
+					ctx.PlayTween(hoverBg, T_FAST, { BackgroundTransparency = 0.45 })
+				end
 			end))
 			table.insert(optionConns, btn.MouseLeave:Connect(function()
-				ctx.PlayTween(btn, T_FAST, { BackgroundTransparency = 1 })
+				ctx.PlayTween(hoverBg, T_FAST, { BackgroundTransparency = 1 })
 			end))
 			table.insert(optionConns, btn.MouseButton1Click:Connect(function()
 				if isMulti then
@@ -2963,16 +4533,22 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 					elseif #selectedItems < maxSelections then
 						table.insert(selectedItems, opt.Name)
 					end
-					local txt = #selectedItems > 0 and table.concat(selectedItems, ", ") or "Select..."
-					syncHeaderDisplay(txt)
+					syncHeaderDisplay()
 					callback(selectedItems)
 					updateVisuals()
 				else
-					selectedItem = opt.Name
-					syncHeaderDisplay(opt.Name)
-					updateVisuals()
-					callback(opt.Name)
-					closeDropdown()
+					if selectedItem == opt.Name then
+						selectedItem = nil
+						syncHeaderDisplay()
+						updateVisuals()
+						callback(nil)
+					else
+						selectedItem = opt.Name
+						syncHeaderDisplay()
+						updateVisuals()
+						callback(opt.Name)
+						closeDropdown()
+					end
 				end
 			end))
 		end
@@ -2995,83 +4571,126 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Visible = false
 		dropPopup.ZIndex = 100000
 		dropPopup.Parent = ctx.PopupContainer
-		ctx.ApplyTheme(dropPopup, "Input", "BackgroundColor3")
-		ctx.ApplyTheme(dropPopup, "InputTrans", "BackgroundTransparency")
+		ctx.ApplyTheme(dropPopup, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(dropPopup, "ElementTrans", "BackgroundTransparency")
 		ctx.TrackClickGuard(dropPopup)
 		popupRecord.Popup = dropPopup
 
 		local dpCorner = Instance.new("UICorner")
 		dpCorner.Parent = dropPopup
 		ctx.RegisterCorner(dpCorner, "Element")
-		ctx.AttachStroke(dropPopup, "Element", "Element")
+		ctx.AttachStroke(dropPopup, "Always", "Element")
 
-		dropClip = Instance.new("Frame")
+		dropClip = Instance.new("CanvasGroup")
 		dropClip.Size = UDim2.fromScale(1, 1)
 		dropClip.BackgroundTransparency = 1
-		dropClip.ClipsDescendants = true
+		dropClip.BorderSizePixel = 0
+		dropClip.GroupTransparency = 0
 		dropClip.ZIndex = 100001
 		dropClip.Parent = dropPopup
+		local dcCorner = Instance.new("UICorner")
+		dcCorner.Parent = dropClip
+		ctx.RegisterCorner(dcCorner, "Element")
 		addZ(dropClip, 1)
 
-		headerBtn = Instance.new("TextButton")
-		headerBtn.Size = UDim2.new(1, 0, 0, 28)
-		headerBtn.BackgroundTransparency = 1
-		headerBtn.Text = ""
-		headerBtn.ZIndex = 100001
-		headerBtn.Parent = dropClip
-		ctx.TrackClickGuard(headerBtn)
-		addZ(headerBtn, 1)
+		headerBar = Instance.new("Frame")
+		headerBar.Size = UDim2.new(1, 0, 0, ELEMENT_H)
+		headerBar.BackgroundTransparency = 1
+		headerBar.ZIndex = 100001
+		headerBar.Parent = dropClip
+		addZ(headerBar, 1)
 
 		headerArrow = Instance.new("ImageLabel")
 		headerArrow.Size = UDim2.new(0, 14, 0, 14)
 		headerArrow.AnchorPoint = Vector2.new(1, 0.5)
-		headerArrow.Position = UDim2.new(1, -8, 0.5, 0)
+		headerArrow.Position = UDim2.new(1, -10, 0.5, 0)
 		headerArrow.BackgroundTransparency = 1
-		headerArrow.Image = "rbxassetid://10709790948"
-		headerArrow.Rotation = 180
+		headerArrow.Image = CHEVRON_DOWN_ICON_ID
+		headerArrow.Rotation = 0
 		headerArrow.ZIndex = 100002
-		headerArrow.Parent = headerBtn
+		headerArrow.Parent = headerBar
 		ctx.ApplyTheme(headerArrow, "TextMuted", "ImageColor3")
 		addZ(headerArrow, 2)
+
+		arrowCloseBtn = Instance.new("TextButton")
+		arrowCloseBtn.Size = UDim2.new(0, 32, 1, 0)
+		arrowCloseBtn.AnchorPoint = Vector2.new(1, 0)
+		arrowCloseBtn.Position = UDim2.new(1, 0, 0, 0)
+		arrowCloseBtn.BackgroundTransparency = 1
+		arrowCloseBtn.Text = ""
+		arrowCloseBtn.ZIndex = 100003
+		arrowCloseBtn.Parent = headerBar
+		ctx.TrackClickGuard(arrowCloseBtn)
+		addZ(arrowCloseBtn, 3)
 
 		headerIcon = Instance.new("ImageLabel")
 		headerIcon.Size = UDim2.new(0, 16, 0, 16)
 		headerIcon.AnchorPoint = Vector2.new(0, 0.5)
-		headerIcon.Position = UDim2.new(0, 7, 0.5, 0)
+		headerIcon.Position = UDim2.new(0, 10, 0.5, 0)
 		headerIcon.BackgroundTransparency = 1
 		headerIcon.ScaleType = Enum.ScaleType.Fit
 		headerIcon.Visible = false
 		headerIcon.ZIndex = 100002
-		headerIcon.Parent = headerBtn
+		headerIcon.Parent = headerBar
 		addZ(headerIcon, 2)
 
 		headerText = Instance.new("TextLabel")
-		headerText.Size = UDim2.new(1, -26, 1, 0)
-		headerText.Position = UDim2.new(0, 6, 0, 0)
+		headerText.Size = UDim2.new(1, -42, 1, 0)
+		headerText.Position = UDim2.new(0, 10, 0, 0)
 		headerText.BackgroundTransparency = 1
 		headerText.TextSize = 12
-		headerText.Text = selectedText.Text
-		headerText.TextXAlignment = Enum.TextXAlignment.Center
-		headerText.TextTruncate = Enum.TextTruncate.AtEnd
+		headerText.Text = dropName
+		headerText.TextXAlignment = Enum.TextXAlignment.Left
+		headerText.TextTruncate = Enum.TextTruncate.None
+		headerText.Visible = false
 		headerText.ZIndex = 100002
-		headerText.Parent = headerBtn
-		ctx.ApplyTheme(headerText, "Text", "TextColor3")
+		headerText.Parent = headerBar
+		ctx.ApplyTheme(headerText, "TextMuted", "TextColor3")
 		ctx.ApplyTheme(headerText, "TextFont", "Font")
 		addZ(headerText, 2)
 
+		searchClickCatcher = Instance.new("TextButton")
+		searchClickCatcher.Size = UDim2.new(1, -32, 1, 0)
+		searchClickCatcher.Position = UDim2.new(0, 0, 0, 0)
+		searchClickCatcher.BackgroundTransparency = 1
+		searchClickCatcher.Text = ""
+		searchClickCatcher.AutoButtonColor = false
+		searchClickCatcher.ZIndex = 100002
+		searchClickCatcher.Parent = headerBar
+		ctx.TrackClickGuard(searchClickCatcher)
+		addZ(searchClickCatcher, 2)
+
+		searchBox = Instance.new("TextBox")
+		searchBox.Size = UDim2.new(1, -42, 1, 0)
+		searchBox.Position = UDim2.new(0, 10, 0, 0)
+		searchBox.BackgroundTransparency = 1
+		searchBox.TextSize = 12
+		searchBox.PlaceholderText = "Search..."
+		searchBox.Text = ""
+		searchBox.TextXAlignment = Enum.TextXAlignment.Left
+		searchBox.TextTruncate = Enum.TextTruncate.AtEnd
+		searchBox.ClearTextOnFocus = false
+		searchBox.ClipsDescendants = false
+		searchBox.ZIndex = 100003
+		searchBox.Parent = headerBar
+		ctx.ApplyTheme(searchBox, "Text", "TextColor3")
+		ctx.ApplyTheme(searchBox, "TextMuted", "PlaceholderColor3")
+		ctx.ApplyTheme(searchBox, "TextFont", "Font")
+		ctx.TrackClickGuard(searchBox)
+		addZ(searchBox, 3)
+
 		dividerLine = Instance.new("Frame")
-		dividerLine.Size = UDim2.new(1, -16, 0, 1)
-		dividerLine.Position = UDim2.new(0.5, 0, 0, 28)
-		dividerLine.AnchorPoint = Vector2.new(0.5, 0)
+		dividerLine.Size = UDim2.new(1, 0, 0, 1)
+		dividerLine.Position = UDim2.new(0, 0, 0, ELEMENT_H)
 		dividerLine.BorderSizePixel = 0
-		dividerLine.ZIndex = 100001
+		dividerLine.ZIndex = 100002
 		dividerLine.Parent = dropClip
 		ctx.ApplyTheme(dividerLine, "Outlines", "BackgroundColor3")
-		addZ(dividerLine, 1)
+		addZ(dividerLine, 2)
 
 		scroll = Instance.new("ScrollingFrame")
-		scroll.Position = UDim2.new(0, 0, 0, 31)
-		scroll.Size = UDim2.new(1, 0, 1, -(33 + (isSearch and 34 or 0)))
+		scroll.Position = UDim2.new(0, 0, 0, ELEMENT_H + 1)
+		scroll.Size = UDim2.new(1, 0, 1, -(ELEMENT_H + 1))
 		scroll.BackgroundTransparency = 1
 		scroll.BorderSizePixel = 0
 		scroll.ScrollBarThickness = 2
@@ -3086,244 +4705,50 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		scrollLayout = Instance.new("UIListLayout")
 		scrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		scrollLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		scrollLayout.Padding = UDim.new(0, 2)
+		scrollLayout.Padding = UDim.new(0, 0)
 		scrollLayout.Parent = scroll
 
 		scrollPad = Instance.new("UIPadding")
-		scrollPad.PaddingTop, scrollPad.PaddingBottom = UDim.new(0, 3), UDim.new(0, 4)
-		scrollPad.PaddingLeft, scrollPad.PaddingRight = UDim.new(0, 4), UDim.new(0, 4)
+		scrollPad.PaddingTop, scrollPad.PaddingBottom = UDim.new(0, 0), UDim.new(0, 0)
+		scrollPad.PaddingLeft, scrollPad.PaddingRight = UDim.new(0, 0), UDim.new(0, 0)
 		scrollPad.Parent = scroll
 
-		if isSearch then
-			sf = Instance.new("Frame")
-			sf.Size = UDim2.new(1, -12, 0, 24)
-			sf.AnchorPoint = Vector2.new(0.5, 1)
-			sf.BorderSizePixel = 0
-			sf.ZIndex = 100001
-			sf.Parent = dropClip
-			ctx.ApplyTheme(sf, "Element", "BackgroundColor3")
-			addZ(sf, 1)
-			local sfc = Instance.new("UICorner")
-			sfc.Parent = sf
-			ctx.RegisterCorner(sfc, "Element")
-			ctx.AttachStroke(sf, "Element", "Element")
+		noResultsLabel = Instance.new("TextLabel")
+		noResultsLabel.Size = UDim2.new(1, 0, 0, ROW_H)
+		noResultsLabel.BackgroundTransparency = 1
+		noResultsLabel.TextSize = 11
+		noResultsLabel.Text = "No results"
+		noResultsLabel.Visible = false
+		noResultsLabel.LayoutOrder = 999999
+		noResultsLabel.ZIndex = 100002
+		noResultsLabel.Parent = scroll
+		ctx.ApplyTheme(noResultsLabel, "TextMuted", "TextColor3")
+		ctx.ApplyTheme(noResultsLabel, "SubtextFont", "Font")
+		addZ(noResultsLabel, 2)
 
-			searchInputBar = Instance.new("TextBox")
-			searchInputBar.Size = UDim2.new(1, -12, 1, 0)
-			searchInputBar.Position = UDim2.new(0, 6, 0, 0)
-			searchInputBar.ClipsDescendants = true
-			searchInputBar.BackgroundTransparency = 1
-			searchInputBar.TextSize = 12
-			searchInputBar.PlaceholderText = "Search..."
-			searchInputBar.Text = ""
-			searchInputBar.TextXAlignment = Enum.TextXAlignment.Left
-			searchInputBar.ZIndex = 100002
-			searchInputBar.Parent = sf
-			ctx.ApplyTheme(searchInputBar, "Text", "TextColor3")
-			ctx.ApplyTheme(searchInputBar, "TextMuted", "PlaceholderColor3")
-			ctx.ApplyTheme(searchInputBar, "TextFont", "Font")
-			ctx.TrackClickGuard(searchInputBar)
-			addZ(searchInputBar, 2)
-
-			ctx.TrackConnection(searchInputBar:GetPropertyChangedSignal("Text"):Connect(function()
-				local q = string.lower(searchInputBar.Text)
-				for _, row in ipairs(optionRows) do
-					row.Btn.Visible = (q == "" or string.find(row.LowerName, q, 1, true) ~= nil)
-				end
-			end))
-		end
-
-		ctx.TrackConnection(headerBtn.MouseButton1Click:Connect(closeDropdown))
-		syncHeaderDisplay(selectedText.Text)
-	end
-
-	local function getStyleMetrics(style)
-		if style == 2 then return 56, 13, 26, 8, false, 22, 6, 16
-		elseif style == 3 then return 30, 12, 22, 5, true, 0, 0, 0
-		elseif style == 4 then return 46, 12, 22, 6, false, 18, 4, 14
-		else return 38, 13, 28, 7, true, 0, 0, 0 end
-	end
-
-	local cachedTitleFont, cachedTitleSize, cachedTitleW = nil, nil, 0
-	local function getMeasuredTitleWidth(font, lblTxtSize)
-		if not hasName then return 0 end
-		if cachedTitleFont ~= font or cachedTitleSize ~= lblTxtSize then
-			cachedTitleFont = font
-			cachedTitleSize = lblTxtSize
-			cachedTitleW = TextService:GetTextSize(dropName, lblTxtSize, font, Vector2.new(10000, 100)).X
-		end
-		return cachedTitleW
-	end
-
-	local lastAvailW, lastFont, lastTxtSize, lastStyle, lastCustomFrac, lastAutoW = nil, nil, nil, nil, nil, nil
-	local function applyDropdownLayout(force)
-		if ctx.IsZooming and not force then return end
-		if not force and not reg.IsVisible(container) then
-			reg.MarkDirty()
-			return
-		end
-
-		local style = ctx.THEME.ElementStyle
-		local elH, lblTxtSize, boxH, edge, isInline, boxY, lblY, lblH = getStyleMetrics(style)
-		if not isInline and not hasName then
-			elH = (style == 4) and 30 or 38
-		end
-		container.Size = UDim2.new(1, 0, 0, elH)
-		label.TextSize = lblTxtSize
-
-		local uiScaleVal = reg.GetScale(container)
-		local containerW = container.AbsoluteSize.X / uiScaleVal
-		local font = Enum.Font[ctx.THEME.TextFont] or Enum.Font.Gotham
-
-		if containerW <= 12 then
-			reg.MarkDirty()
-			lastAvailW = nil
-			if isInline or not hasName then
-				selectedBox.AnchorPoint, selectedBox.Position = Vector2.new(1, 0.5), UDim2.new(1, -edge, 0.5, 0)
-				selectedBox.Size = (not hasName and ctx.THEME.AutoDropdownWidth) and UDim2.new(1, -(edge * 2), 0, boxH) or UDim2.new(0.44, 0, 0, boxH)
-				label.Position, label.Size = UDim2.new(0, 15, 0, 0), UDim2.new(0.52, -15, 1, 0)
-				label.Visible = hasName
-				label.Text = dropName
-			else
-				selectedBox.AnchorPoint, selectedBox.Position = Vector2.new(1, 0), UDim2.new(1, -edge, 0, boxY)
-				selectedBox.Size = UDim2.new(1, -(edge * 2), 0, boxH)
-				label.Position, label.Size = UDim2.new(0, 12, 0, lblY), UDim2.new(1, -24, 0, lblH)
-				label.Visible = true
-				label.Text = dropName
+		ctx.TrackConnection(arrowCloseBtn.MouseButton1Click:Connect(closeDropdown))
+		ctx.TrackConnection(searchClickCatcher.MouseButton1Click:Connect(function()
+			if isOpen and searchBox then
+				searchBox:CaptureFocus()
 			end
-			return
-		end
-
-		local fullMaxW = math.max(76, containerW - (edge * 2))
-		local minW = math.min(fullMaxW, math.max(68, math.round(containerW * 0.44)))
-		local maxW = fullMaxW
-		if isInline and hasName then
-			local titleW = getMeasuredTitleWidth(font, lblTxtSize)
-			local spaceToName = math.floor(containerW - edge - (15 + titleW + 10))
-			maxW = math.max(minW, math.min(fullMaxW, spaceToName))
-		end
-
-		local boxW
-		if customWidthFrac ~= nil then
-			boxW = math.clamp(math.round(minW + (maxW - minW) * customWidthFrac), minW, maxW)
-		elseif isInline then
-			boxW = ctx.THEME.AutoDropdownWidth and maxW or minW
-		else
-			boxW = fullMaxW
-		end
-
-		if isInline or not hasName then
-			selectedBox.AnchorPoint = Vector2.new(1, 0.5)
-			selectedBox.Position = UDim2.new(1, -edge, 0.5, 0)
-			selectedBox.Size = UDim2.new(0, boxW, 0, boxH)
-
-			if not hasName then
-				label.Visible = false
-			else
-				local availLabelW = math.round((containerW - edge - boxW) - 15 - 8)
-				if availLabelW < 18 then
-					label.Visible = false
-					lastAvailW = availLabelW
-				else
-					label.Visible = true
-					label.Position = UDim2.new(0, 15, 0, 0)
-					label.Size = UDim2.new(0, availLabelW, 1, 0)
-					if force or availLabelW ~= lastAvailW or font ~= lastFont or lblTxtSize ~= lastTxtSize or style ~= lastStyle or customWidthFrac ~= lastCustomFrac or ctx.THEME.AutoDropdownWidth ~= lastAutoW then
-						lastAvailW, lastFont, lastTxtSize, lastStyle, lastCustomFrac, lastAutoW = availLabelW, font, lblTxtSize, style, customWidthFrac, ctx.THEME.AutoDropdownWidth
-						label.Text = truncateTwoDots(dropName, font, lblTxtSize, availLabelW)
-					end
-				end
-			end
-		else
-			selectedBox.AnchorPoint = Vector2.new(1, 0)
-			selectedBox.Position = UDim2.new(1, -edge, 0, boxY)
-			selectedBox.Size = UDim2.new(0, boxW, 0, boxH)
-
-			local availTopW = math.round(math.max(0, containerW - 24))
-			label.Visible = true
-			label.Position = UDim2.new(0, 12, 0, lblY)
-			label.Size = UDim2.new(0, availTopW, 0, lblH)
-			if force or availTopW ~= lastAvailW or font ~= lastFont or lblTxtSize ~= lastTxtSize or style ~= lastStyle or customWidthFrac ~= lastCustomFrac or ctx.THEME.AutoDropdownWidth ~= lastAutoW then
-				lastAvailW, lastFont, lastTxtSize, lastStyle, lastAutoW = availTopW, font, lblTxtSize, style, ctx.THEME.AutoDropdownWidth
-				lastCustomFrac = customWidthFrac
-				label.Text = truncateTwoDots(dropName, font, lblTxtSize, availTopW)
-			end
-		end
+		end))
+		ctx.TrackConnection(searchBox.Focused:Connect(function()
+			searchBox.ClipsDescendants = true
+		end))
+		ctx.TrackConnection(searchBox.FocusLost:Connect(function()
+			searchBox.ClipsDescendants = false
+		end))
+		ctx.TrackConnection(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+			if not isOpen then return end
+			filterOptions(searchBox.Text, true)
+		end))
+		syncHeaderDisplay()
 	end
-
-	table.insert(ctx.Window._styleCallbacks, function() applyDropdownLayout(true) end)
-	table.insert(ctx.Window._dropdownAutoCallbacks, function()
-		customWidthFrac = nil
-		applyDropdownLayout(true)
-	end)
-	reg.RegisterSync(function() applyDropdownLayout(true) end)
-	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() applyDropdownLayout(false) end))
-	ctx.TrackConnection(label:GetPropertyChangedSignal("Font"):Connect(function() applyDropdownLayout(true) end))
-	applyDropdownLayout(true)
-	task.defer(function() applyDropdownLayout(false) end)
-
-	local resizingDrop = false
-	ctx.TrackConnection(resizeHandle.MouseEnter:Connect(function()
-		if ctx.IsDraggingWindow then return end
-		ctx.TweenTheme(rArrowTop, "Accent", "BackgroundColor3", T_FAST)
-		ctx.TweenTheme(rArrowBot, "Accent", "BackgroundColor3", T_FAST)
-	end))
-	ctx.TrackConnection(resizeHandle.MouseLeave:Connect(function()
-		if not resizingDrop then
-			ctx.TweenTheme(rArrowTop, "TextMuted", "BackgroundColor3", T_FAST)
-			ctx.TweenTheme(rArrowBot, "TextMuted", "BackgroundColor3", T_FAST)
-		end
-	end))
-	ctx.TrackConnection(resizeHandle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if isOpen then closeDropdown() end
-			resizingDrop = true
-			ctx.TweenTheme(rArrowTop, "Accent", "BackgroundColor3", T_FAST)
-			ctx.TweenTheme(rArrowBot, "Accent", "BackgroundColor3", T_FAST)
-
-			local uiScaleVal = reg.GetScale()
-			local startMouseX = input.Position.X
-			local startW = selectedBox.AbsoluteSize.X / uiScaleVal
-			local style = ctx.THEME.ElementStyle
-			local _, lblTxtSize, _, edge, isInline = getStyleMetrics(style)
-			local containerW = container.AbsoluteSize.X / uiScaleVal
-			local font = Enum.Font[ctx.THEME.TextFont] or Enum.Font.Gotham
-			local fullMaxW = math.max(76, containerW - (edge * 2))
-			local minW = math.min(fullMaxW, math.max(68, math.round(containerW * 0.44)))
-			local maxW = fullMaxW
-			if isInline and hasName then
-				local titleW = getMeasuredTitleWidth(font, lblTxtSize)
-				local spaceToName = math.floor(containerW - edge - (15 + titleW + 10))
-				maxW = math.max(minW, math.min(fullMaxW, spaceToName))
-			end
-
-			ctx.StartDrag(input.UserInputType, function(moveInput)
-				local delta = (startMouseX - moveInput.Position.X) / uiScaleVal
-				local newW = math.clamp(startW + delta, minW, maxW)
-				if maxW > minW then
-					customWidthFrac = math.clamp((newW - minW) / (maxW - minW), 0, 1)
-				else
-					customWidthFrac = 0
-				end
-				applyDropdownLayout(false)
-			end, function()
-				resizingDrop = false
-				ctx.TweenTheme(rArrowTop, "TextMuted", "BackgroundColor3", T_FAST)
-				ctx.TweenTheme(rArrowBot, "TextMuted", "BackgroundColor3", T_FAST)
-			end)
-		end
-	end))
 
 	local function openDropdown()
 		ensurePopupBuilt()
 		if popupDirty then
 			rebuildOptionRows()
-		end
-		if searchInputBar then
-			searchInputBar.Text = ""
-			for _, row in ipairs(optionRows) do
-				row.Btn.Visible = true
-			end
 		end
 
 		isOpen = true
@@ -3333,7 +4758,13 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		isAnimatingPopup = true
 
 		setDropdownZIndex(ctx.NextPopupZIndex())
-		syncHeaderDisplay(selectedText.Text)
+		syncHeaderDisplay()
+
+		headerText.Visible = false
+		searchBox.Text = ""
+		searchBox.Visible = true
+		searchClickCatcher.Visible = true
+		filterOptions("", false)
 
 		local absX = math.round(selectedBox.AbsolutePosition.X)
 		local absY = math.round(selectedBox.AbsolutePosition.Y)
@@ -3341,35 +4772,32 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		lastDropX, lastDropY = absX, absY
 		lastPopupBoxW, lastPopupBoxH = boxW, boxH
 
-		local visibleCount = math.clamp(#parsedOptions, 1, 5)
-		local extraH = isSearch and 34 or 0
-		local targetH = boxH + 3 + (visibleCount * 26) + 6 + extraH
+		local targetH = computePopupHeight(boxH, currentVisibleCount)
 		currentTargetH = targetH
 
 		dropPopup.Position = UDim2.new(0, absX, 0, absY)
 		dropPopup.Size = UDim2.new(0, boxW, 0, boxH)
-		if sf then sf.Position = UDim2.new(0.5, 0, 0, targetH - 6) end
 
-		headerBtn.Size = UDim2.new(1, 0, 0, boxH)
-		dividerLine.Position = UDim2.new(0.5, 0, 0, boxH)
-		scroll.Position = UDim2.new(0, 0, 0, boxH + 3)
-		scroll.Size = UDim2.new(1, 0, 1, -(boxH + 5 + extraH))
+		headerBar.Size = UDim2.new(1, 0, 0, boxH)
+		dividerLine.Position = UDim2.new(0, 0, 0, boxH)
+		scroll.Position = UDim2.new(0, 0, 0, boxH + 1)
+		scroll.Size = UDim2.new(1, 0, 1, -(boxH + 1))
 
 		selectedBox.BackgroundTransparency = 1
 		selectedText.Visible = false
 		selectedIcon.Visible = false
 		arrow.Visible = false
-		resizeHandle.Visible = false
 		selectedBoxStroke.Enabled = false
 
 		dropPopup.Visible = true
+		scroll.CanvasPosition = Vector2.zero
 		ctx.RegisterOpenPopup(popupRecord)
 
 		local openTween = ctx.PlayTween(dropPopup, T_MED, { Size = UDim2.new(0, boxW, 0, targetH) })
-		headerArrow.Rotation = 180
-		arrow.Rotation = 180
-		ctx.PlayTween(arrow, T_MED, { Rotation = 0 })
-		ctx.PlayTween(headerArrow, T_MED, { Rotation = 0 })
+		headerArrow.Rotation = 0
+		arrow.Rotation = 0
+		ctx.PlayTween(arrow, T_MED, { Rotation = 180 })
+		ctx.PlayTween(headerArrow, T_MED, { Rotation = 180 })
 		openTween.Completed:Once(function()
 			if myToken == animToken and isOpen then
 				isAnimatingPopup = false
@@ -3377,6 +4805,13 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end)
 	end
 
+	ctx.TrackConnection(topBar.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		ctx.TweenTheme(selectedBox, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(topBar.MouseLeave:Connect(function()
+		ctx.TweenTheme(selectedBox, "Element", "BackgroundColor3", T_FAST)
+	end))
 	ctx.TrackConnection(topBar.MouseButton1Click:Connect(function()
 		if isOpen then
 			closeDropdown()
@@ -3385,7 +4820,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end
 	end))
 
-	reg.RegisterElement(regName, container)
+	reg.RegisterElement(regName, selectedBox)
 
 	local api = {}
 	function api:Set(newSelection)
@@ -3398,25 +4833,26 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 						table.insert(selectedItems, oName)
 					end
 				end
+			elseif newSelection == nil then
+				table.clear(selectedItems)
 			end
-			local txt = #selectedItems > 0 and table.concat(selectedItems, ", ") or "Select..."
-			if selectedText.Text ~= txt then
-				syncHeaderDisplay(txt)
-				updateVisuals()
-				callback(selectedItems)
-			end
+			syncHeaderDisplay()
+			updateVisuals()
+			callback(selectedItems)
 		else
 			if newSelection == nil then
+				local changed = (selectedItem ~= nil)
 				selectedItem = nil
-				syncHeaderDisplay("Select...")
+				syncHeaderDisplay()
 				updateVisuals()
+				if changed then callback(nil) end
 				return
 			end
 			local oName = parseDropdownOption(newSelection, iconMap)
 			if selectedItem == oName then return end
 			if table.find(optionNames, oName) then
 				selectedItem = oName
-				syncHeaderDisplay(oName)
+				syncHeaderDisplay()
 				updateVisuals()
 				callback(oName)
 			end
@@ -3430,16 +4866,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end
 		if isOpen then
 			rebuildOptionRows()
-			if searchInputBar and searchInputBar.Text ~= "" then
-				local q = string.lower(searchInputBar.Text)
-				for _, row in ipairs(optionRows) do
-					row.Btn.Visible = (q == "" or string.find(row.LowerName, q, 1, true) ~= nil)
-				end
-			end
-			local visibleCount = math.clamp(#parsedOptions, 1, 5)
-			local extraH = isSearch and 34 or 0
-			currentTargetH = lastPopupBoxH + 3 + (visibleCount * 26) + 6 + extraH
-			if sf then sf.Position = UDim2.new(0.5, 0, 0, currentTargetH - 6) end
+			filterOptions(searchBox and searchBox.Text or "", false)
+			currentTargetH = computePopupHeight(lastPopupBoxH, currentVisibleCount)
 			ctx.PlayTween(dropPopup, T_MED, { Size = UDim2.new(0, lastPopupBoxW, 0, currentTargetH) })
 		else
 			popupDirty = true
@@ -3447,21 +4875,12 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	end
 	function api:Save()
 		return {
-			Selected = isMulti and selectedItems or selectedItem,
-			WidthFrac = customWidthFrac
+			Selected = isMulti and selectedItems or selectedItem
 		}
 	end
 	function api:Load(val)
 		if type(val) ~= "table" then return end
 		if val.Selected ~= nil then api:Set(val.Selected) end
-		if type(val.WidthFrac) == "number" then
-			customWidthFrac = math.clamp(val.WidthFrac, 0, 1)
-		elseif type(val.Width) == "number" then
-			customWidthFrac = math.clamp((val.Width - 0.44) / 0.56, 0, 1)
-		else
-			customWidthFrac = nil
-		end
-		applyDropdownLayout(true)
 	end
 	reg.RegisterAPI("Dropdown", regName, api)
 	return api
@@ -3474,6 +4893,7 @@ local function buildSliderElement(ctx, reg, slConfig)
 	local span = math.max(max - min, 1e-9)
 	local rawStep = slConfig.Step or 1
 	local step = (type(rawStep) == "number" and rawStep > 0) and rawStep or 1
+	local suffix = slConfig.Suffix or ""
 
 	local stepStr = tostring(step)
 	local decimals = 0
@@ -3493,140 +4913,115 @@ local function buildSliderElement(ctx, reg, slConfig)
 		return math.clamp(tonumber(string.format("%." .. decimals .. "f", snapped)) or snapped, min, max)
 	end
 	local function formatVal(val)
-		return formatCleanNumber(val, decimals)
+		return formatCleanNumber(val, decimals) .. suffix
 	end
 
 	local default = roundVal(slConfig.Default or min)
 	local callback = slConfig.Callback or function() end
 	local currentValue = default
 
-	local container = createElementBase(ctx, reg.Container, 38)
+	local container = createElementBase(ctx, reg.Container, 24, "Always", "Element", "ElementTrans")
+	container.Name = "SliderContainer"
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.Position = UDim2.fromScale(0, 0)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 2
+	fill.Parent = container
+	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.Parent = fill
+	ctx.RegisterCorner(fillCorner, "Element")
+
+	local fillGrad = Instance.new("UIGradient")
+	fillGrad.Rotation = 0
+	fillGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.4995, 0),
+		NumberSequenceKeypoint.new(0.5005, 1),
+		NumberSequenceKeypoint.new(1, 1)
+	})
+	fillGrad.Parent = fill
+
+	local function getFillOffset(alpha)
+		if alpha <= 0 then
+			return Vector2.new(-0.502, 0)
+		elseif alpha >= 1 then
+			return Vector2.new(0.502, 0)
+		end
+		return Vector2.new(alpha - 0.5, 0)
+	end
+
+	local initAlpha = math.clamp((default - min) / span, 0, 1)
+	fillGrad.Offset = getFillOffset(initAlpha)
+	fill.Visible = (initAlpha > 0)
 
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(0.35, 0, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
+	label.Size = UDim2.new(1, -68, 1, 0)
+	label.Position = UDim2.new(0, 10, 0, 0)
 	label.BackgroundTransparency = 1
-	label.TextSize = 13
+	label.TextSize = 12
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = slName
+	label.ZIndex = 3
 	label.Parent = container
 	ctx.ApplyTheme(label, "Text", "TextColor3")
 	ctx.ApplyTheme(label, "TextFont", "Font")
 
-	local valueBox = Instance.new("Frame")
-	valueBox.Size = UDim2.new(0, 52, 0, 24)
-	valueBox.AnchorPoint = Vector2.new(1, 0.5)
-	valueBox.Position = UDim2.new(1, -7, 0.5, 0)
-	valueBox.BorderSizePixel = 0
-	valueBox.Parent = container
-	ctx.ApplyTheme(valueBox, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(valueBox, "InputTrans", "BackgroundTransparency")
-	local vbC = Instance.new("UICorner")
-	vbC.Parent = valueBox
-	ctx.RegisterCorner(vbC, "Element")
-	ctx.AttachStroke(valueBox, "Element", "Element")
-
 	local valueInput = Instance.new("TextBox")
-	valueInput.Size = UDim2.fromScale(1, 1)
+	valueInput.Size = UDim2.new(0, 52, 1, 0)
+	valueInput.AnchorPoint = Vector2.new(1, 0.5)
+	valueInput.Position = UDim2.new(1, -10, 0.5, 0)
 	valueInput.BackgroundTransparency = 1
 	valueInput.TextSize = 12
 	valueInput.Text = formatVal(default)
+	valueInput.TextXAlignment = Enum.TextXAlignment.Right
 	valueInput.TextTruncate = Enum.TextTruncate.AtEnd
-	valueInput.Parent = valueBox
+	valueInput.ClearTextOnFocus = false
+	valueInput.ZIndex = 3
+	valueInput.Parent = container
 	ctx.ApplyTheme(valueInput, "Text", "TextColor3")
 	ctx.ApplyTheme(valueInput, "TextFont", "Font")
 	ctx.TrackClickGuard(valueInput)
 
-	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0.52, -64, 0, 6)
-	track.AnchorPoint = Vector2.new(1, 0.5)
-	track.Position = UDim2.new(1, -64, 0.5, 0)
-	track.BorderSizePixel = 0
-	track.Active = true
-	track.Parent = container
-	ctx.ApplyTheme(track, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(track, "InputTrans", "BackgroundTransparency")
-	ctx.TrackClickGuard(track)
+	local hitBtn = Instance.new("TextButton")
+	hitBtn.Size = UDim2.fromScale(1, 1)
+	hitBtn.BackgroundTransparency = 1
+	hitBtn.Text = ""
+	hitBtn.AutoButtonColor = false
+	hitBtn.ZIndex = 4
+	hitBtn.Parent = container
+	ctx.TrackClickGuard(hitBtn)
 
-	local trackCorner = Instance.new("UICorner")
-	trackCorner.CornerRadius = UDim.new(1, 0)
-	trackCorner.Parent = track
-	ctx.AttachStroke(track, "Always", "Pill")
-
-	local initAlpha = math.clamp((default - min) / span, 0, 1)
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.new(initAlpha, 0, 1, 0)
-	fill.BorderSizePixel = 0
-	fill.ZIndex = 2
-	fill.Parent = track
-	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
-	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(1, 0)
-	fillCorner.Parent = fill
-
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 12, 0, 12)
-	knob.AnchorPoint = Vector2.new(0.5, 0.5)
-	knob.Position = UDim2.new(initAlpha, 0, 0.5, 0)
-	knob.BorderSizePixel = 0
-	knob.ZIndex = 3
-	knob.Parent = track
-	ctx.ApplyTheme(knob, "Accent", "BackgroundColor3")
-	local knobCorner = Instance.new("UICorner")
-	knobCorner.CornerRadius = UDim.new(1, 0)
-	knobCorner.Parent = knob
-	local knobStroke = Instance.new("UIStroke")
-	knobStroke.Thickness = 1.5
-	knobStroke.Color = Color3.fromRGB(255, 255, 255)
-	knobStroke.Parent = knob
-
-	local baseKnobSize = 12
-	local function updateStyle(style)
-		if style == 1 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.35, 0, 1, 0), UDim2.new(0, 15, 0, 0), 13
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 52, 0, 24), Vector2.new(1, 0.5), UDim2.new(1, -7, 0.5, 0)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(0.52, -64, 0, 6), Vector2.new(1, 0.5), UDim2.new(1, -64, 0.5, 0)
-			baseKnobSize = 12
-		elseif style == 2 then
-			container.Size = UDim2.new(1, 0, 0, 44)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.5, 0, 0, 16), UDim2.new(0, 12, 0, 6), 13
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 52, 0, 20), Vector2.new(1, 0), UDim2.new(1, -12, 0, 4)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(1, -24, 0, 6), Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 28)
-			baseKnobSize = 12
-		elseif style == 3 then
-			container.Size = UDim2.new(1, 0, 0, 30)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.35, 0, 1, 0), UDim2.new(0, 15, 0, 0), 12
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 52, 0, 20), Vector2.new(1, 0.5), UDim2.new(1, -5, 0.5, 0)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(0.52, -64, 0, 4), Vector2.new(1, 0.5), UDim2.new(1, -61, 0.5, 0)
-			baseKnobSize = 10
-		elseif style == 4 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.5, 0, 0, 14), UDim2.new(0, 12, 0, 4), 12
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 52, 0, 18), Vector2.new(1, 0), UDim2.new(1, -12, 0, 3)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(1, -24, 0, 4), Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 24)
-			baseKnobSize = 10
-		end
-		knob.Size = UDim2.new(0, baseKnobSize, 0, baseKnobSize)
-	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
-
+	local fillVisToken = 0
 	local function applyVisual(val, anim)
 		local alpha = math.clamp((val - min) / span, 0, 1)
 		valueInput.Text = formatVal(val)
+		fillVisToken = fillVisToken + 1
+		local token = fillVisToken
+		local targetOffset = getFillOffset(alpha)
+		if alpha > 0 then
+			fill.Visible = true
+		end
 		if anim then
-			ctx.PlayTween(fill, T_SLIDER, { Size = UDim2.new(alpha, 0, 1, 0) })
-			ctx.PlayTween(knob, T_SLIDER, { Position = UDim2.new(alpha, 0, 0.5, 0) })
+			local tw = ctx.PlayTween(fillGrad, T_SLIDER, { Offset = targetOffset })
+			if alpha <= 0 then
+				tw.Completed:Once(function()
+					if token == fillVisToken and fill.Parent and math.clamp((currentValue - min) / span, 0, 1) <= 0 then
+						fill.Visible = false
+					end
+				end)
+			end
 		else
-			fill.Size = UDim2.new(alpha, 0, 1, 0)
-			knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+			fillGrad.Offset = targetOffset
+			fill.Visible = (alpha > 0)
 		end
 	end
 
 	local function updateSliderFromX(posX)
-		local rel = math.clamp((posX - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+		local rel = math.clamp((posX - container.AbsolutePosition.X) / math.max(container.AbsoluteSize.X, 1), 0, 1)
 		local val = roundVal(min + span * rel)
 		if val ~= currentValue then
 			currentValue = val
@@ -3635,24 +5030,57 @@ local function buildSliderElement(ctx, reg, slConfig)
 		end
 	end
 
-	ctx.TrackConnection(track.InputBegan:Connect(function(input)
+	local hoveringSlider, draggingSlider = false, false
+	ctx.TrackConnection(hitBtn.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		hoveringSlider = true
+		ctx.TweenTheme(container, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(hitBtn.MouseLeave:Connect(function()
+		hoveringSlider = false
+		if not draggingSlider then
+			ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+		end
+	end))
+	ctx.TrackConnection(hitBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			ctx.PlayTween(knob, T_FAST, { Size = UDim2.new(0, baseKnobSize + 3, 0, baseKnobSize + 3) })
-			updateSliderFromX(input.Position.X)
+			draggingSlider = true
+			local startX = input.Position.X
+			local moved = false
+			local clickedValueArea = (startX >= valueInput.AbsolutePosition.X)
+			if not clickedValueArea then
+				updateSliderFromX(startX)
+			end
 			ctx.StartDrag(input.UserInputType, function(moveInput)
-				updateSliderFromX(moveInput.Position.X)
+				if not moved and math.abs(moveInput.Position.X - startX) > 4 then
+					moved = true
+				end
+				if moved or not clickedValueArea then
+					updateSliderFromX(moveInput.Position.X)
+				end
 			end, function()
-				ctx.PlayTween(knob, T_FAST, { Size = UDim2.new(0, baseKnobSize, 0, baseKnobSize) })
+				draggingSlider = false
+				if not hoveringSlider then
+					ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+				end
+				if not moved and clickedValueArea then
+					valueInput.Text = formatCleanNumber(currentValue, decimals)
+					valueInput:CaptureFocus()
+				end
 			end)
 		end
 	end))
 
 	ctx.TrackConnection(valueInput.FocusLost:Connect(function()
-		local num = tonumber(valueInput.Text)
-		local target = num and roundVal(num) or min
+		local rawNumStr = valueInput.Text:match("[-+]?%d*%.?%d+")
+		local num = rawNumStr and tonumber(rawNumStr)
+		local target = num and roundVal(num) or currentValue
+		local changed = (target ~= currentValue)
 		currentValue = target
 		applyVisual(target, true)
-		callback(target)
+		if changed then
+			callback(target)
+		end
 	end))
 
 	reg.RegisterElement(slName, container)
@@ -3712,148 +5140,173 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	if curMin > curMax then curMin, curMax = curMax, curMin end
 
 	local callback = slConfig.Callback or function() end
-	local container = createElementBase(ctx, reg.Container, 38)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(0.32, 0, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
-	label.BackgroundTransparency = 1
-	label.TextSize = 13
-	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = slName
-	label.Parent = container
-	ctx.ApplyTheme(label, "Text", "TextColor3")
-	ctx.ApplyTheme(label, "TextFont", "Font")
-
-	local valueBox = Instance.new("Frame")
-	valueBox.Size = UDim2.new(0, 76, 0, 24)
-	valueBox.AnchorPoint = Vector2.new(1, 0.5)
-	valueBox.Position = UDim2.new(1, -7, 0.5, 0)
-	valueBox.BorderSizePixel = 0
-	valueBox.Parent = container
-	ctx.ApplyTheme(valueBox, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(valueBox, "InputTrans", "BackgroundTransparency")
-	local vbC = Instance.new("UICorner")
-	vbC.Parent = valueBox
-	ctx.RegisterCorner(vbC, "Element")
-	ctx.AttachStroke(valueBox, "Element", "Element")
-
-	local valueInput = Instance.new("TextBox")
-	valueInput.Size = UDim2.fromScale(1, 1)
-	valueInput.BackgroundTransparency = 1
-	valueInput.TextSize = 11
-	valueInput.Text = formatPair(curMin, curMax)
-	valueInput.TextTruncate = Enum.TextTruncate.AtEnd
-	valueInput.Parent = valueBox
-	ctx.ApplyTheme(valueInput, "Text", "TextColor3")
-	ctx.ApplyTheme(valueInput, "TextFont", "Font")
-	ctx.TrackClickGuard(valueInput)
-
-	local track = Instance.new("Frame")
-	track.Size = UDim2.new(0.55, -88, 0, 6)
-	track.AnchorPoint = Vector2.new(1, 0.5)
-	track.Position = UDim2.new(1, -88, 0.5, 0)
-	track.BorderSizePixel = 0
-	track.Active = true
-	track.Parent = container
-	ctx.ApplyTheme(track, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(track, "InputTrans", "BackgroundTransparency")
-	ctx.TrackClickGuard(track)
-
-	local trackCorner = Instance.new("UICorner")
-	trackCorner.CornerRadius = UDim.new(1, 0)
-	trackCorner.Parent = track
-	ctx.AttachStroke(track, "Always", "Pill")
+	local container = createElementBase(ctx, reg.Container, 24, "Always", "Element", "ElementTrans")
+	container.Name = "RangeSliderContainer"
 
 	local minAlpha = math.clamp((curMin - min) / span, 0, 1)
 	local maxAlpha = math.clamp((curMax - min) / span, 0, 1)
 
 	local fill = Instance.new("Frame")
-	fill.Position = UDim2.new(minAlpha, 0, 0, 0)
-	fill.Size = UDim2.new(math.max(0, maxAlpha - minAlpha), 0, 1, 0)
+	fill.Position = UDim2.fromScale(0, 0)
+	fill.Size = UDim2.fromScale(1, 1)
 	fill.BorderSizePixel = 0
 	fill.ZIndex = 2
-	fill.Parent = track
+	fill.Parent = container
 	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
 	local fillC = Instance.new("UICorner")
-	fillC.CornerRadius = UDim.new(1, 0)
 	fillC.Parent = fill
+	ctx.RegisterCorner(fillC, "Element")
 
-	local function createKnob(alpha)
-		local k = Instance.new("Frame")
-		k.Size = UDim2.new(0, 12, 0, 12)
-		k.AnchorPoint = Vector2.new(0.5, 0.5)
-		k.Position = UDim2.new(alpha, 0, 0.5, 0)
-		k.BorderSizePixel = 0
-		k.ZIndex = 3
-		k.Parent = track
-		ctx.ApplyTheme(k, "Accent", "BackgroundColor3")
-		local kc = Instance.new("UICorner")
-		kc.CornerRadius = UDim.new(1, 0)
-		kc.Parent = k
-		local ks = Instance.new("UIStroke")
-		ks.Thickness = 1.5
-		ks.Color = Color3.fromRGB(255, 255, 255)
-		ks.Parent = k
-		return k
-	end
+	local fillGrad = Instance.new("UIGradient")
+	fillGrad.Rotation = 0
+	fillGrad.Parent = fill
 
-	local minKnob = createKnob(minAlpha)
-	local maxKnob = createKnob(maxAlpha)
-	local baseKnobSize = 12
-
-	local function updateStyle(style)
-		if style == 1 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.32, 0, 1, 0), UDim2.new(0, 15, 0, 0), 13
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 76, 0, 24), Vector2.new(1, 0.5), UDim2.new(1, -7, 0.5, 0)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(0.55, -88, 0, 6), Vector2.new(1, 0.5), UDim2.new(1, -88, 0.5, 0)
-			baseKnobSize = 12
-		elseif style == 2 then
-			container.Size = UDim2.new(1, 0, 0, 44)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.48, 0, 0, 16), UDim2.new(0, 12, 0, 6), 13
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 78, 0, 20), Vector2.new(1, 0), UDim2.new(1, -12, 0, 4)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(1, -24, 0, 6), Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 28)
-			baseKnobSize = 12
-		elseif style == 3 then
-			container.Size = UDim2.new(1, 0, 0, 30)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.32, 0, 1, 0), UDim2.new(0, 15, 0, 0), 12
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 72, 0, 20), Vector2.new(1, 0.5), UDim2.new(1, -5, 0.5, 0)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(0.55, -84, 0, 4), Vector2.new(1, 0.5), UDim2.new(1, -82, 0.5, 0)
-			baseKnobSize = 10
-		elseif style == 4 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.48, 0, 0, 14), UDim2.new(0, 12, 0, 4), 12
-			valueBox.Size, valueBox.AnchorPoint, valueBox.Position = UDim2.new(0, 74, 0, 18), Vector2.new(1, 0), UDim2.new(1, -12, 0, 3)
-			track.Size, track.AnchorPoint, track.Position = UDim2.new(1, -24, 0, 4), Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 24)
-			baseKnobSize = 10
+	local function buildRangeSequence(a1, a2)
+		local eps = 0.0008
+		if a2 <= a1 + 1e-4 then
+			return nil
 		end
-		minKnob.Size = UDim2.new(0, baseKnobSize, 0, baseKnobSize)
-		maxKnob.Size = UDim2.new(0, baseKnobSize, 0, baseKnobSize)
+		if a1 <= eps and a2 >= 1 - eps then
+			return NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(1, 0)
+			})
+		elseif a1 <= eps then
+			local t1 = math.max(0, a2 - eps)
+			local t2 = math.min(1, a2 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 0) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 0)) end
+			if t2 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 1)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 1))
+			return NumberSequence.new(kps)
+		elseif a2 >= 1 - eps then
+			local t1 = math.max(0, a1 - eps)
+			local t2 = math.min(1, a1 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 1) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 1)) end
+			if t2 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 0)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 0))
+			return NumberSequence.new(kps)
+		else
+			local t1 = math.max(0, a1 - eps)
+			local t2 = math.min(a2, a1 + eps)
+			local t3 = math.max(t2, a2 - eps)
+			local t4 = math.min(1, a2 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 1) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 1)) end
+			if t2 > t1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 0)) end
+			if t3 > t2 then table.insert(kps, NumberSequenceKeypoint.new(t3, 0)) end
+			if t4 > t3 and t4 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t4, 1)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 1))
+			return NumberSequence.new(kps)
+		end
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -92, 1, 0)
+	label.Position = UDim2.new(0, 10, 0, 0)
+	label.BackgroundTransparency = 1
+	label.TextSize = 12
+	label.TextTruncate = Enum.TextTruncate.AtEnd
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Text = slName
+	label.ZIndex = 3
+	label.Parent = container
+	ctx.ApplyTheme(label, "Text", "TextColor3")
+	ctx.ApplyTheme(label, "TextFont", "Font")
+
+	local valueInput = Instance.new("TextBox")
+	valueInput.Size = UDim2.new(0, 76, 1, 0)
+	valueInput.AnchorPoint = Vector2.new(1, 0.5)
+	valueInput.Position = UDim2.new(1, -10, 0.5, 0)
+	valueInput.BackgroundTransparency = 1
+	valueInput.TextSize = 11
+	valueInput.Text = formatPair(curMin, curMax)
+	valueInput.TextXAlignment = Enum.TextXAlignment.Right
+	valueInput.TextTruncate = Enum.TextTruncate.AtEnd
+	valueInput.ClearTextOnFocus = false
+	valueInput.ZIndex = 3
+	valueInput.Parent = container
+	ctx.ApplyTheme(valueInput, "Text", "TextColor3")
+	ctx.ApplyTheme(valueInput, "TextFont", "Font")
+	ctx.TrackClickGuard(valueInput)
+
+	local hitBtn = Instance.new("TextButton")
+	hitBtn.Size = UDim2.fromScale(1, 1)
+	hitBtn.BackgroundTransparency = 1
+	hitBtn.Text = ""
+	hitBtn.AutoButtonColor = false
+	hitBtn.ZIndex = 4
+	hitBtn.Parent = container
+	ctx.TrackClickGuard(hitBtn)
+
+	local visA1, visA2 = minAlpha, maxAlpha
+	local targetA1, targetA2 = minAlpha, maxAlpha
+	local animConn = nil
+
+	local function setFillRange(a1, a2)
+		local seq = buildRangeSequence(a1, a2)
+		if seq then
+			fillGrad.Transparency = seq
+			fill.Visible = true
+		else
+			fill.Visible = false
+		end
+	end
+	setFillRange(minAlpha, maxAlpha)
 
 	local function applyVisual(a, b, anim)
 		local a1 = math.clamp((a - min) / span, 0, 1)
 		local a2 = math.clamp((b - min) / span, 0, 1)
 		valueInput.Text = formatPair(a, b)
-		if anim then
-			ctx.PlayTween(fill, T_SLIDER, { Position = UDim2.new(a1, 0, 0, 0), Size = UDim2.new(math.max(0, a2 - a1), 0, 1, 0) })
-			ctx.PlayTween(minKnob, T_SLIDER, { Position = UDim2.new(a1, 0, 0.5, 0) })
-			ctx.PlayTween(maxKnob, T_SLIDER, { Position = UDim2.new(a2, 0, 0.5, 0) })
-		else
-			fill.Position = UDim2.new(a1, 0, 0, 0)
-			fill.Size = UDim2.new(math.max(0, a2 - a1), 0, 1, 0)
-			minKnob.Position = UDim2.new(a1, 0, 0.5, 0)
-			maxKnob.Position = UDim2.new(a2, 0, 0.5, 0)
+		targetA1, targetA2 = a1, a2
+		if not anim then
+			if animConn then animConn:Disconnect(); animConn = nil end
+			visA1, visA2 = a1, a2
+			setFillRange(visA1, visA2)
+			return
+		end
+		if not animConn then
+			animConn = RS.RenderStepped:Connect(function(dt)
+				if not fill.Parent then
+					if animConn then animConn:Disconnect(); animConn = nil end
+					return
+				end
+				local k = 1 - math.exp(-28 * dt)
+				visA1 = visA1 + (targetA1 - visA1) * k
+				visA2 = visA2 + (targetA2 - visA2) * k
+				if math.abs(targetA1 - visA1) < 0.0005 and math.abs(targetA2 - visA2) < 0.0005 then
+					visA1, visA2 = targetA1, targetA2
+					setFillRange(visA1, visA2)
+					animConn:Disconnect()
+					animConn = nil
+				else
+					setFillRange(visA1, visA2)
+				end
+			end)
+			ctx.TrackConnection(animConn)
 		end
 	end
 
-	ctx.TrackConnection(track.InputBegan:Connect(function(input)
+	local hoveringRange, draggingRange = false, false
+	ctx.TrackConnection(hitBtn.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		hoveringRange = true
+		ctx.TweenTheme(container, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(hitBtn.MouseLeave:Connect(function()
+		hoveringRange = false
+		if not draggingRange then
+			ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+		end
+	end))
+	ctx.TrackConnection(hitBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+			draggingRange = true
+			local startX = input.Position.X
+			local moved = false
+			local clickedValueArea = (startX >= valueInput.AbsolutePosition.X)
+			local rel = math.clamp((startX - container.AbsolutePosition.X) / math.max(container.AbsoluteSize.X, 1), 0, 1)
 			local clickedVal = min + span * rel
 			local activeHandle
 			if math.abs(clickedVal - curMin) < math.abs(clickedVal - curMax) then
@@ -3864,12 +5317,8 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 				activeHandle = (clickedVal <= curMin) and "min" or "max"
 			end
 
-			local activeKnob = (activeHandle == "min") and minKnob or maxKnob
-			activeKnob.ZIndex = 4
-			ctx.PlayTween(activeKnob, T_FAST, { Size = UDim2.new(0, baseKnobSize + 3, 0, baseKnobSize + 3) })
-
 			local function handleMove(posX)
-				local r = math.clamp((posX - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+				local r = math.clamp((posX - container.AbsolutePosition.X) / math.max(container.AbsoluteSize.X, 1), 0, 1)
 				local v = roundVal(min + span * r)
 				if activeHandle == "min" then
 					v = math.min(v, curMax)
@@ -3888,12 +5337,24 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 				end
 			end
 
-			handleMove(input.Position.X)
+			if not clickedValueArea then
+				handleMove(startX)
+			end
 			ctx.StartDrag(input.UserInputType, function(moveInput)
-				handleMove(moveInput.Position.X)
+				if not moved and math.abs(moveInput.Position.X - startX) > 4 then
+					moved = true
+				end
+				if moved or not clickedValueArea then
+					handleMove(moveInput.Position.X)
+				end
 			end, function()
-				activeKnob.ZIndex = 3
-				ctx.PlayTween(activeKnob, T_FAST, { Size = UDim2.new(0, baseKnobSize, 0, baseKnobSize) })
+				draggingRange = false
+				if not hoveringRange then
+					ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+				end
+				if not moved and clickedValueArea then
+					valueInput:CaptureFocus()
+				end
 			end)
 		end
 	end))
@@ -3992,7 +5453,7 @@ local function buildToggleElement(ctx, reg, cfg)
 	local bind = typeof(cfg.Keybind) == "EnumItem" and cfg.Keybind or (cfg.Keybind == true and Enum.KeyCode.Unknown or nil)
 	local isCombo = anyCP or hasKB
 
-	local container = createElementBase(ctx, reg.Container, 38)
+	local container = createElementBase(ctx, reg.Container, 24)
 	if isCombo then
 		container:SetAttribute("TogglePos", ctx.THEME.TogglePosition)
 		ctx.BindLayout("ComboToggle", container)
@@ -4007,10 +5468,10 @@ local function buildToggleElement(ctx, reg, cfg)
 	ctx.TrackClickGuard(fullBarBtn)
 
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -60, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
+	label.Size = UDim2.new(1, -38, 1, 0)
+	label.Position = UDim2.new(0, 12, 0, 0)
 	label.BackgroundTransparency = 1
-	label.TextSize = 13
+	label.TextSize = 12
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = tglName
@@ -4021,9 +5482,9 @@ local function buildToggleElement(ctx, reg, cfg)
 	if not isCombo then ctx.BindLayout("ToggleLabel", label) end
 
 	local toggleBox = Instance.new("Frame")
-	toggleBox.Size = UDim2.new(0, 24, 0, 24)
+	toggleBox.Size = UDim2.new(0, 16, 0, 16)
 	toggleBox.AnchorPoint = Vector2.new(1, 0.5)
-	toggleBox.Position = UDim2.new(1, -7, 0.5, 0)
+	toggleBox.Position = UDim2.new(1, -4, 0.5, 0)
 	toggleBox.BackgroundTransparency = 1
 	toggleBox.ZIndex = 3
 	toggleBox.Parent = container
@@ -4044,7 +5505,7 @@ local function buildToggleElement(ctx, reg, cfg)
 	fill.AnchorPoint = Vector2.new(0.5, 0.5)
 	fill.BorderSizePixel = 0
 	fill.ZIndex = 4
-	fill.Size = state and UDim2.new(1, -10, 1, -10) or UDim2.new(0, 0, 0, 0)
+	fill.Size = state and UDim2.new(1, -6, 1, -6) or UDim2.new(0, 0, 0, 0)
 	fill.Visible = state
 	fill.Parent = toggleBox
 	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
@@ -4100,7 +5561,7 @@ local function buildToggleElement(ctx, reg, cfg)
 
 	if hasKB then
 		kbBox = Instance.new("Frame")
-		kbBox.Size = UDim2.new(0, 30, 0, 24)
+		kbBox.Size = UDim2.new(0, 24, 0, 16)
 		kbBox.BorderSizePixel = 0
 		kbBox.ZIndex = 5
 		kbBox.Parent = container
@@ -4115,7 +5576,7 @@ local function buildToggleElement(ctx, reg, cfg)
 		kbBtn.Size = UDim2.fromScale(1, 1)
 		kbBtn.BackgroundTransparency = 1
 		kbBtn.Text = getShortKey(bind)
-		kbBtn.TextSize = 12
+		kbBtn.TextSize = 10
 		kbBtn.ZIndex = 6
 		kbBtn.Parent = kbBox
 		ctx.ApplyTheme(kbBtn, "TextMuted", "TextColor3")
@@ -4123,13 +5584,9 @@ local function buildToggleElement(ctx, reg, cfg)
 		ctx.TrackClickGuard(kbBtn)
 	end
 
-	local function updateStyle(style)
-		local isCompact = (style == 3 or style == 4)
-		container.Size = UDim2.new(1, 0, 0, isCompact and 30 or 38)
-		label.TextSize = isCompact and 12 or 13
-		local boxSize = isCompact and 18 or 24
-		toggleBox.Size = UDim2.new(0, boxSize, 0, boxSize)
-		local edge = isCompact and 5 or 7
+	local function applyToggleLayout()
+		local boxSize = 16
+		local edge = 4
 		local tPos = isCombo and (container:GetAttribute("TogglePos") or ctx.THEME.TogglePosition) or ctx.THEME.TogglePosition
 
 		if not isCombo then
@@ -4138,7 +5595,7 @@ local function buildToggleElement(ctx, reg, cfg)
 				label.Position, label.Size = UDim2.new(0, edge + boxSize + 7, 0, 0), UDim2.new(1, -(edge + boxSize + 15), 1, 0)
 			else
 				toggleBox.AnchorPoint, toggleBox.Position = Vector2.new(1, 0.5), UDim2.new(1, -edge, 0.5, 0)
-				label.Position, label.Size = UDim2.new(0, 15, 0, 0), UDim2.new(1, -60, 1, 0)
+				label.Position, label.Size = UDim2.new(0, 12, 0, 0), UDim2.new(1, -(edge + boxSize + 18), 1, 0)
 			end
 		else
 			for i = 1, 4 do
@@ -4148,10 +5605,9 @@ local function buildToggleElement(ctx, reg, cfg)
 			end
 			local kbW = 0
 			if kbBox then
-				kbBtn.TextSize = isCompact and 11 or 12
-				kbW = syncKeyBoxWidth(kbBox, kbBtn, isCompact and 20 or 24)
+				kbW = syncKeyBoxWidth(kbBox, kbBtn, 16)
 			end
-			local gap = 6
+			local gap = 5
 			if tPos == "Left" then
 				toggleBox.AnchorPoint, toggleBox.Position = Vector2.new(0, 0.5), UDim2.new(0, edge, 0.5, 0)
 				local rightOffset = edge
@@ -4170,7 +5626,7 @@ local function buildToggleElement(ctx, reg, cfg)
 				if mobileToggle then
 					mobileToggle.AnchorPoint = Vector2.new(1, 0.5)
 					mobileToggle.Position = UDim2.new(1, -rightOffset, 0.5, 0)
-					rightOffset = rightOffset + 22 + gap
+					rightOffset = rightOffset + 20 + gap
 				end
 				local leftOffset = edge + boxSize + gap
 				label.Position = UDim2.new(0, leftOffset, 0, 0)
@@ -4193,18 +5649,18 @@ local function buildToggleElement(ctx, reg, cfg)
 				if mobileToggle then
 					mobileToggle.AnchorPoint = Vector2.new(1, 0.5)
 					mobileToggle.Position = UDim2.new(1, -offset, 0.5, 0)
-					offset = offset + 22 + gap
+					offset = offset + 20 + gap
 				end
-				label.Position = UDim2.new(0, 15, 0, 0)
-				label.Size = UDim2.new(1, -offset - 20, 1, 0)
+				label.Position = UDim2.new(0, 12, 0, 0)
+				label.Size = UDim2.new(1, -offset - 16, 1, 0)
 			end
 		end
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
+
 	if isCombo then
-		ctx.TrackConnection(container:GetAttributeChangedSignal("TogglePos"):Connect(function() updateStyle(ctx.THEME.ElementStyle) end))
+		ctx.TrackConnection(container:GetAttributeChangedSignal("TogglePos"):Connect(applyToggleLayout))
 	end
-	updateStyle(ctx.THEME.ElementStyle)
+	applyToggleLayout()
 
 	local fillToken = 0
 	local function updateToggle(anim)
@@ -4214,9 +5670,9 @@ local function buildToggleElement(ctx, reg, cfg)
 			fill.Visible = true
 			ctx.TweenTheme(toggleStroke, "Accent", "Color", T_FAST)
 			if anim then
-				ctx.PlayTween(fill, T_BACK, { Size = UDim2.new(1, -10, 1, -10) })
+				ctx.PlayTween(fill, T_BACK, { Size = UDim2.new(1, -6, 1, -6) })
 			else
-				fill.Size = UDim2.new(1, -10, 1, -10)
+				fill.Size = UDim2.new(1, -6, 1, -6)
 			end
 		else
 			ctx.TweenTheme(toggleStroke, "Outlines", "Color", T_FAST)
@@ -4249,7 +5705,7 @@ local function buildToggleElement(ctx, reg, cfg)
 				removeBtn()
 			end
 		end)
-		updateStyle(ctx.THEME.ElementStyle)
+		applyToggleLayout()
 	end
 
 	ctx.TrackConnection(fullBarBtn.MouseEnter:Connect(function()
@@ -4268,12 +5724,12 @@ local function buildToggleElement(ctx, reg, cfg)
 		ctx.TrackConnection(kbBtn.MouseButton1Click:Connect(function()
 			kbBtn.Text = "..."
 			ctx.TweenTheme(kbBtn, "Accent", "TextColor3", T_FAST)
-			updateStyle(ctx.THEME.ElementStyle)
+			applyToggleLayout()
 			ctx.ActiveKeyBinder = function(keyCode)
 				bind = keyCode
 				kbBtn.Text = getShortKey(bind)
 				ctx.TweenTheme(kbBtn, "TextMuted", "TextColor3", T_FAST)
-				updateStyle(ctx.THEME.ElementStyle)
+				applyToggleLayout()
 				local mb = getMobileBtn and getMobileBtn()
 				if mb then mb.Text = getShortKey(bind) end
 				fireCallback()
@@ -4336,7 +5792,7 @@ local function buildToggleElement(ctx, reg, cfg)
 		if not hasKB then return end
 		bind = newKey
 		kbBtn.Text = getShortKey(bind)
-		updateStyle(ctx.THEME.ElementStyle)
+		applyToggleLayout()
 		local mb = getMobileBtn and getMobileBtn()
 		if mb then mb.Text = getShortKey(bind) end
 	end
@@ -4381,82 +5837,49 @@ end
 
 local function buildInputElement(ctx, reg, inpConfig)
 	local inpName = inpConfig.Name or "Input"
-	local placeholder = inpConfig.Placeholder or "..."
 	local defaultText = inpConfig.Default or ""
 	local callback = inpConfig.Callback or function() end
 
-	local container = createElementBase(ctx, reg.Container, 38)
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(0.52, -15, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
-	label.BackgroundTransparency = 1
-	label.TextSize = 13
-	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = inpName
-	label.Parent = container
-	ctx.ApplyTheme(label, "Text", "TextColor3")
-	ctx.ApplyTheme(label, "TextFont", "Font")
-
-	local inputBox = Instance.new("Frame")
-	inputBox.Size = UDim2.new(0.44, 0, 0, 28)
-	inputBox.AnchorPoint = Vector2.new(1, 0.5)
-	inputBox.Position = UDim2.new(1, -7, 0.5, 0)
-	inputBox.BorderSizePixel = 0
-	inputBox.Parent = container
-	ctx.ApplyTheme(inputBox, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(inputBox, "InputTrans", "BackgroundTransparency")
-	local ibC = Instance.new("UICorner")
-	ibC.Parent = inputBox
-	ctx.RegisterCorner(ibC, "Element")
-	local ibStroke = ctx.AttachStroke(inputBox, "Element", "Element")
+	local container, ibStroke = createElementBase(ctx, reg.Container, 24, "Always", "Element", "ElementTrans")
+	container.Name = "InputContainer"
 
 	local textBox = Instance.new("TextBox")
-	textBox.Size = UDim2.new(1, -10, 1, 0)
-	textBox.Position = UDim2.new(0, 5, 0, 0)
+	textBox.Size = UDim2.new(1, -20, 1, 0)
+	textBox.Position = UDim2.new(0, 10, 0, 0)
 	textBox.BackgroundTransparency = 1
 	textBox.TextSize = 12
-	textBox.PlaceholderText = placeholder
+	textBox.PlaceholderText = inpName
 	textBox.Text = defaultText
-	textBox.TextXAlignment = Enum.TextXAlignment.Center
+	textBox.TextXAlignment = Enum.TextXAlignment.Left
 	textBox.TextTruncate = Enum.TextTruncate.AtEnd
+	textBox.ClearTextOnFocus = (inpConfig.ClearTextOnFocus == true)
 	textBox.ClipsDescendants = false
 	textBox.ZIndex = 2
-	textBox.Parent = inputBox
+	textBox.Parent = container
 	ctx.ApplyTheme(textBox, "Text", "TextColor3")
 	ctx.ApplyTheme(textBox, "TextMuted", "PlaceholderColor3")
 	ctx.ApplyTheme(textBox, "TextFont", "Font")
 	ctx.TrackClickGuard(textBox)
 
-	local function updateStyle(style)
-		if style == 1 then
-			container.Size = UDim2.new(1, 0, 0, 38)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.52, -15, 1, 0), UDim2.new(0, 15, 0, 0), 13
-			inputBox.Size, inputBox.AnchorPoint, inputBox.Position = UDim2.new(0.44, 0, 0, 28), Vector2.new(1, 0.5), UDim2.new(1, -7, 0.5, 0)
-		elseif style == 2 then
-			container.Size = UDim2.new(1, 0, 0, 56)
-			label.Size, label.Position, label.TextSize = UDim2.new(1, -24, 0, 16), UDim2.new(0, 12, 0, 6), 13
-			inputBox.Size, inputBox.AnchorPoint, inputBox.Position = UDim2.new(1, -16, 0, 26), Vector2.new(0, 0), UDim2.new(0, 8, 0, 22)
-		elseif style == 3 then
-			container.Size = UDim2.new(1, 0, 0, 30)
-			label.Size, label.Position, label.TextSize = UDim2.new(0.52, -15, 1, 0), UDim2.new(0, 15, 0, 0), 12
-			inputBox.Size, inputBox.AnchorPoint, inputBox.Position = UDim2.new(0.44, 0, 0, 22), Vector2.new(1, 0.5), UDim2.new(1, -5, 0.5, 0)
-		elseif style == 4 then
-			container.Size = UDim2.new(1, 0, 0, 46)
-			label.Size, label.Position, label.TextSize = UDim2.new(1, -24, 0, 14), UDim2.new(0, 12, 0, 4), 12
-			inputBox.Size, inputBox.AnchorPoint, inputBox.Position = UDim2.new(1, -12, 0, 22), Vector2.new(0, 0), UDim2.new(0, 6, 0, 18)
-		end
-	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
-
+	local isFocused = false
+	ctx.TrackConnection(container.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow or isFocused then return end
+		ctx.TweenTheme(container, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(container.MouseLeave:Connect(function()
+		if isFocused then return end
+		ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+	end))
 	ctx.TrackConnection(textBox.Focused:Connect(function()
+		isFocused = true
 		textBox.ClipsDescendants = true
-		if ibStroke.Enabled then ctx.TweenTheme(ibStroke, "Accent", "Color", T_FAST) end
+		ctx.TweenTheme(ibStroke, "Accent", "Color", T_FAST)
+		ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
 	end))
 	ctx.TrackConnection(textBox.FocusLost:Connect(function()
+		isFocused = false
 		textBox.ClipsDescendants = false
-		if ibStroke.Enabled then ctx.TweenTheme(ibStroke, "Outlines", "Color", T_FAST) end
+		ctx.TweenTheme(ibStroke, "Outlines", "Color", T_FAST)
 		callback(textBox.Text)
 	end))
 	reg.RegisterElement(inpName, container)
@@ -4475,14 +5898,48 @@ local function buildInputElement(ctx, reg, inpConfig)
 end
 
 local function buildButtonElement(ctx, reg, btnConfig)
-	local btnName = btnConfig.Name or "Button"
-	local callback = btnConfig.Callback or function() end
+	local cfg = type(btnConfig) == "table" and btnConfig or {}
+	local btnName = cfg.Name or "Button"
+	local callback = cfg.Callback or function() end
 
-	local btn = createElementBase(ctx, reg.Container, 38)
+	local rawBind = nil
+	if cfg.Keybind ~= nil and cfg.Keybind ~= false then
+		rawBind = cfg.Keybind
+	elseif cfg.Bind ~= nil and cfg.Bind ~= false then
+		rawBind = cfg.Bind
+	elseif cfg.Default ~= nil and cfg.Default ~= false then
+		rawBind = cfg.Default
+	end
+
+	local hasKB = (rawBind ~= nil)
+	local bind = hasKB and (resolveKeycode(rawBind) or Enum.KeyCode.Unknown) or nil
+	local EL_H = 24
+
+	local row = Instance.new("Frame")
+	row.Name = "ButtonRow"
+	row.Size = UDim2.new(1, 0, 0, EL_H)
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.LayoutOrder = 2
+	row.Parent = reg.Container
+
+	local btn = Instance.new("Frame")
+	btn.Name = "ButtonPart"
+	btn.Size = UDim2.fromScale(1, 1)
+	btn.Position = UDim2.new(0, 0, 0, 0)
+	btn.BorderSizePixel = 0
+	btn.Parent = row
+	ctx.ApplyTheme(btn, "Element", "BackgroundColor3")
+	ctx.ApplyTheme(btn, "ElementTrans", "BackgroundTransparency")
+	local btnC = Instance.new("UICorner")
+	btnC.Parent = btn
+	ctx.RegisterCorner(btnC, "Element")
+	ctx.AttachStroke(btn, "Always", "Element")
+
 	local btnInteractive = Instance.new("TextButton")
 	btnInteractive.Size = UDim2.fromScale(1, 1)
 	btnInteractive.BackgroundTransparency = 1
-	btnInteractive.TextSize = 13
+	btnInteractive.TextSize = 12
 	btnInteractive.Text = btnName
 	btnInteractive.TextTruncate = Enum.TextTruncate.AtEnd
 	btnInteractive.Parent = btn
@@ -4490,17 +5947,76 @@ local function buildButtonElement(ctx, reg, btnConfig)
 	ctx.ApplyTheme(btnInteractive, "TextFont", "Font")
 	ctx.TrackClickGuard(btnInteractive)
 
-	local function updateStyle(style)
-		if style == 3 or style == 4 then
-			btn.Size = UDim2.new(1, 0, 0, 30)
-			btnInteractive.TextSize = 12
-		else
-			btn.Size = UDim2.new(1, 0, 0, 38)
-			btnInteractive.TextSize = 13
+	local kbContainer = Instance.new("Frame")
+	kbContainer.Name = "KeybindPart"
+	kbContainer.Size = UDim2.new(0, 38, 1, 0)
+	kbContainer.AnchorPoint = Vector2.new(1, 0)
+	kbContainer.Position = UDim2.new(1, 0, 0, 0)
+	kbContainer.BorderSizePixel = 0
+	kbContainer.Visible = hasKB
+	kbContainer.ZIndex = 5
+	kbContainer.Parent = row
+	ctx.ApplyTheme(kbContainer, "Element", "BackgroundColor3")
+	ctx.ApplyTheme(kbContainer, "ElementTrans", "BackgroundTransparency")
+	local boxC = Instance.new("UICorner")
+	boxC.Parent = kbContainer
+	ctx.RegisterCorner(boxC, "Element")
+	ctx.AttachStroke(kbContainer, "Always", "Element")
+
+	local bBtn = Instance.new("TextButton")
+	bBtn.Size = UDim2.fromScale(1, 1)
+	bBtn.BackgroundTransparency = 1
+	bBtn.TextSize = 11
+	bBtn.Text = hasKB and getShortKey(bind) or "None"
+	bBtn.ZIndex = 6
+	bBtn.Parent = kbContainer
+	ctx.ApplyTheme(bBtn, "TextMuted", "TextColor3")
+	ctx.ApplyTheme(bBtn, "TextFont", "Font")
+	ctx.TrackClickGuard(bBtn)
+
+	local mobileToggle, getMobileBtn
+	local function ensureMobileToggle()
+		if isMobile and hasKB and not mobileToggle then
+			mobileToggle, _, getMobileBtn = ctx.CreateMobileToggle(btn, function(enabled, removeBtn, saveBtn)
+				if enabled then
+					saveBtn(ctx.CreateMobileBindButton(getShortKey(bind), function() callback() end))
+				else
+					removeBtn()
+				end
+			end)
 		end
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
+	ensureMobileToggle()
+
+	local function applyBtnLayout()
+		kbContainer.Visible = hasKB
+		if mobileToggle then
+			mobileToggle.Visible = hasKB
+		end
+		if hasKB then
+			local gap = 5
+			local textW = math.ceil(TextService:GetTextSize(bBtn.Text, bBtn.TextSize, bBtn.Font, Vector2.new(500, 100)).X)
+			local boxW = math.max(38, textW + 14)
+			kbContainer.Size = UDim2.new(0, boxW, 1, 0)
+			btn.Size = UDim2.new(1, -(boxW + gap), 1, 0)
+			if mobileToggle then
+				mobileToggle.AnchorPoint = Vector2.new(0, 0.5)
+				mobileToggle.Position = UDim2.new(0, 6, 0.5, 0)
+				mobileToggle.Size = UDim2.new(0, 16, 0, 16)
+				btnInteractive.Position = UDim2.new(0, 26, 0, 0)
+				btnInteractive.Size = UDim2.new(1, -30, 1, 0)
+			else
+				btnInteractive.Position = UDim2.new(0, 0, 0, 0)
+				btnInteractive.Size = UDim2.fromScale(1, 1)
+			end
+		else
+			btn.Size = UDim2.fromScale(1, 1)
+			btnInteractive.Position = UDim2.new(0, 0, 0, 0)
+			btnInteractive.Size = UDim2.fromScale(1, 1)
+		end
+	end
+	applyBtnLayout()
+	ctx.TrackConnection(bBtn:GetPropertyChangedSignal("Font"):Connect(applyBtnLayout))
 
 	local hovering = false
 	ctx.TrackConnection(btnInteractive.MouseEnter:Connect(function()
@@ -4519,195 +6035,163 @@ local function buildButtonElement(ctx, reg, btnConfig)
 		ctx.TweenTheme(btn, hovering and "ElementHover" or "Element", "BackgroundColor3", T_FAST)
 		callback()
 	end))
-	reg.RegisterElement(btnName, btn)
 
-	local api = {}
-	function api:SetText(txt) btnInteractive.Text = txt end
-	function api:SetCallback(cb) callback = cb end
-	return api
-end
-
-local function buildButtonKeybindElement(ctx, reg, cfg)
-	local btnName = cfg.Name or "Button"
-	local callback = cfg.Callback or function() end
-	local bind = cfg.Default
-
-	local el = createElementBase(ctx, reg.Container, 38)
-	local btnInteractive = Instance.new("TextButton")
-	btnInteractive.Size = UDim2.new(1, -50, 1, 0)
-	btnInteractive.BackgroundTransparency = 1
-	btnInteractive.TextSize = 13
-	btnInteractive.Text = btnName
-	btnInteractive.TextTruncate = Enum.TextTruncate.AtEnd
-	btnInteractive.Parent = el
-	ctx.ApplyTheme(btnInteractive, "Text", "TextColor3")
-	ctx.ApplyTheme(btnInteractive, "TextFont", "Font")
-	ctx.TrackClickGuard(btnInteractive)
-
-	local box = Instance.new("Frame")
-	box.Size = UDim2.new(0, 30, 0, 24)
-	box.AnchorPoint = Vector2.new(1, 0.5)
-	box.Position = UDim2.new(1, -7, 0.5, 0)
-	box.ZIndex = 5
-	box.Parent = el
-	ctx.ApplyTheme(box, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(box, "InputTrans", "BackgroundTransparency")
-	local boxC = Instance.new("UICorner")
-	boxC.Parent = box
-	ctx.RegisterCorner(boxC, "Element")
-	ctx.AttachStroke(box, "Element", "Element")
-
-	local bBtn = Instance.new("TextButton")
-	bBtn.Size = UDim2.fromScale(1, 1)
-	bBtn.BackgroundTransparency = 1
-	bBtn.TextSize = 12
-	bBtn.Text = getShortKey(bind)
-	bBtn.ZIndex = 6
-	bBtn.Parent = box
-	ctx.ApplyTheme(bBtn, "TextMuted", "TextColor3")
-	ctx.ApplyTheme(bBtn, "TextFont", "Font")
-	ctx.TrackClickGuard(bBtn)
-
-	local mobileToggle, getMobileBtn
-	if isMobile then
-		mobileToggle, _, getMobileBtn = ctx.CreateMobileToggle(el, function(enabled, removeBtn, saveBtn)
-			if enabled then
-				saveBtn(ctx.CreateMobileBindButton(getShortKey(bind), function() callback() end))
-			else
-				removeBtn()
-			end
-		end)
-	end
-
-	local function updateStyle(style)
-		local edge = (style == 3 or style == 4) and 5 or 7
-		local boxH
-		if style == 3 or style == 4 then
-			el.Size = UDim2.new(1, 0, 0, 30)
-			btnInteractive.TextSize = 12
-			bBtn.TextSize = 11
-			boxH = 20
-		else
-			el.Size = UDim2.new(1, 0, 0, 38)
-			btnInteractive.TextSize = 13
-			bBtn.TextSize = 12
-			boxH = 24
-		end
-		local boxW = syncKeyBoxWidth(box, bBtn, boxH)
-		box.AnchorPoint = Vector2.new(1, 0.5)
-		box.Position = UDim2.new(1, -edge, 0.5, 0)
-		btnInteractive.Position = UDim2.new(0, mobileToggle and 36 or 0, 0, 0)
-		btnInteractive.Size = UDim2.new(1, -(boxW + 18 + (mobileToggle and 36 or 0)), 1, 0)
-		if mobileToggle then
-			mobileToggle.AnchorPoint = Vector2.new(0, 0.5)
-			mobileToggle.Position = UDim2.new(0, 12, 0.5, 0)
-			mobileToggle.Size = UDim2.new(0, 20, 0, 20)
-		end
-	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
-
-	local hovering = false
-	ctx.TrackConnection(btnInteractive.MouseEnter:Connect(function()
+	ctx.TrackConnection(bBtn.MouseEnter:Connect(function()
 		if ctx.IsDraggingWindow then return end
-		hovering = true
-		ctx.TweenTheme(el, "ElementHover", "BackgroundColor3", T_FAST)
+		ctx.TweenTheme(kbContainer, "ElementHover", "BackgroundColor3", T_FAST)
 	end))
-	ctx.TrackConnection(btnInteractive.MouseLeave:Connect(function()
-		hovering = false
-		ctx.TweenTheme(el, "Element", "BackgroundColor3", T_FAST)
+	ctx.TrackConnection(bBtn.MouseLeave:Connect(function()
+		ctx.TweenTheme(kbContainer, "Element", "BackgroundColor3", T_FAST)
 	end))
-	ctx.TrackConnection(btnInteractive.MouseButton1Down:Connect(function()
-		ctx.TweenTheme(el, "CardHover", "BackgroundColor3", T_FAST)
-	end))
-	ctx.TrackConnection(btnInteractive.MouseButton1Up:Connect(function()
-		ctx.TweenTheme(el, hovering and "ElementHover" or "Element", "BackgroundColor3", T_FAST)
-		callback()
-	end))
-
 	ctx.TrackConnection(bBtn.MouseButton1Click:Connect(function()
 		bBtn.Text = "..."
 		ctx.TweenTheme(bBtn, "Accent", "TextColor3", T_FAST)
-		updateStyle(ctx.THEME.ElementStyle)
+		applyBtnLayout()
 		ctx.ActiveKeyBinder = function(keyCode)
 			bind = keyCode
 			bBtn.Text = getShortKey(bind)
 			ctx.TweenTheme(bBtn, "TextMuted", "TextColor3", T_FAST)
-			updateStyle(ctx.THEME.ElementStyle)
+			applyBtnLayout()
 			local mb = getMobileBtn and getMobileBtn()
 			if mb then mb.Text = getShortKey(bind) end
 			if ctx.Window.UpdateKeybinds then ctx.Window.UpdateKeybinds() end
 		end
 	end))
 
-	ctx.RegisterKeyListener(function(keyCode)
-		if bind and bind ~= Enum.KeyCode.Unknown and keyCode == bind then
-			callback()
-		end
-	end)
+	local keyListenerRegistered = false
+	local function ensureKeyListener()
+		if keyListenerRegistered then return end
+		keyListenerRegistered = true
+		ctx.RegisterKeyListener(function(keyCode)
+			if hasKB and bind and bind ~= Enum.KeyCode.Unknown and keyCode == bind then
+				callback()
+			end
+		end)
+	end
+	if hasKB then
+		ensureKeyListener()
+	end
 
-	reg.RegisterElement(btnName, el)
+	reg.RegisterElement(btnName, row)
 
+	local apiRegistered = false
 	local api = {}
+	local function ensureAPIRegistered()
+		if apiRegistered then return end
+		apiRegistered = true
+		reg.RegisterAPI("Button", btnName, api, true)
+	end
+
 	function api:SetText(txt) btnInteractive.Text = txt end
 	function api:SetKeybind(k)
-		bind = k
-		bBtn.Text = getShortKey(k)
-		updateStyle(ctx.THEME.ElementStyle)
+		if k == false or k == nil then
+			hasKB = false
+			bind = nil
+			bBtn.Text = "None"
+			applyBtnLayout()
+			if ctx.Window.UpdateKeybinds then ctx.Window.UpdateKeybinds() end
+			return
+		end
+		hasKB = true
+		bind = (k == true) and Enum.KeyCode.Unknown or (resolveKeycode(k) or Enum.KeyCode.Unknown)
+		bBtn.Text = getShortKey(bind)
+		ensureMobileToggle()
+		ensureKeyListener()
+		ensureAPIRegistered()
+		applyBtnLayout()
 		local mb = getMobileBtn and getMobileBtn()
-		if mb then mb.Text = getShortKey(k) end
+		if mb then mb.Text = getShortKey(bind) end
 		if ctx.Window.UpdateKeybinds then ctx.Window.UpdateKeybinds() end
 	end
 	function api:SetCallback(cb) callback = cb end
-	function api:Save() return { Bind = bind and bind.Name or nil } end
-	function api:Load(val)
-		if val and val.Bind then api:SetKeybind(Enum.KeyCode[val.Bind]) end
+	function api:Save()
+		return { Bind = (hasKB and bind) and bind.Name or nil }
 	end
-	reg.RegisterAPI("ButtonKeybind", btnName, api, true)
+	function api:Load(val)
+		if val and val.Bind then
+			api:SetKeybind(val.Bind)
+		end
+	end
+	if hasKB then
+		ensureAPIRegistered()
+	end
 	return api
 end
 
 local function buildKeybindElement(ctx, reg, cfg, isSettings)
-	local el = createElementBase(ctx, reg.Container, 38)
 	local bind = cfg.Default
+	local EL_H = 24
+
+	local row = Instance.new("Frame")
+	row.Name = "KeybindRow"
+	row.Size = UDim2.new(1, 0, 0, EL_H)
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.LayoutOrder = 2
+	row.Parent = reg.Container
+
+	local labelPart = Instance.new("Frame")
+	labelPart.Name = "LabelPart"
+	labelPart.Size = UDim2.fromScale(1, 1)
+	labelPart.Position = UDim2.new(0, 0, 0, 0)
+	labelPart.BorderSizePixel = 0
+	labelPart.Parent = row
+	ctx.ApplyTheme(labelPart, "Element", "BackgroundColor3")
+	ctx.ApplyTheme(labelPart, "ElementTrans", "BackgroundTransparency")
+	local lpC = Instance.new("UICorner")
+	lpC.Parent = labelPart
+	ctx.RegisterCorner(lpC, "Element")
+	ctx.AttachStroke(labelPart, "Always", "Element")
+
+	ctx.TrackConnection(labelPart.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		ctx.TweenTheme(labelPart, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(labelPart.MouseLeave:Connect(function()
+		ctx.TweenTheme(labelPart, "Element", "BackgroundColor3", T_FAST)
+	end))
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -120, 1, 0)
-	lbl.Position = UDim2.new(0, 15, 0, 0)
+	lbl.Size = UDim2.new(1, -24, 1, 0)
+	lbl.Position = UDim2.new(0, 12, 0, 0)
 	lbl.BackgroundTransparency = 1
-	lbl.TextSize = 13
+	lbl.TextSize = 12
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Text = cfg.Name
-	lbl.Parent = el
+	lbl.Parent = labelPart
 	ctx.ApplyTheme(lbl, "Text", "TextColor3")
 	ctx.ApplyTheme(lbl, "TextFont", "Font")
 
-	local box = Instance.new("Frame")
-	box.Size = UDim2.new(0, 30, 0, 24)
-	box.AnchorPoint = Vector2.new(1, 0.5)
-	box.Position = UDim2.new(1, -7, 0.5, 0)
-	box.Parent = el
-	ctx.ApplyTheme(box, "Input", "BackgroundColor3")
-	ctx.ApplyTheme(box, "InputTrans", "BackgroundTransparency")
+	local kbContainer = Instance.new("Frame")
+	kbContainer.Name = "KeybindPart"
+	kbContainer.Size = UDim2.new(0, 38, 1, 0)
+	kbContainer.AnchorPoint = Vector2.new(1, 0)
+	kbContainer.Position = UDim2.new(1, 0, 0, 0)
+	kbContainer.BorderSizePixel = 0
+	kbContainer.ZIndex = 5
+	kbContainer.Parent = row
+	ctx.ApplyTheme(kbContainer, "Element", "BackgroundColor3")
+	ctx.ApplyTheme(kbContainer, "ElementTrans", "BackgroundTransparency")
 	local boxC = Instance.new("UICorner")
-	boxC.Parent = box
+	boxC.Parent = kbContainer
 	ctx.RegisterCorner(boxC, "Element")
-	ctx.AttachStroke(box, "Element", "Element")
+	ctx.AttachStroke(kbContainer, "Always", "Element")
 
 	local bBtn = Instance.new("TextButton")
 	bBtn.Size = UDim2.fromScale(1, 1)
 	bBtn.BackgroundTransparency = 1
-	bBtn.TextSize = 12
+	bBtn.TextSize = 11
 	bBtn.Text = getShortKey(bind)
-	bBtn.Parent = box
+	bBtn.ZIndex = 6
+	bBtn.Parent = kbContainer
 	ctx.ApplyTheme(bBtn, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(bBtn, "TextFont", "Font")
 	ctx.TrackClickGuard(bBtn)
 
 	local mobileToggle, getMobileBtn
 	if isMobile then
-		mobileToggle, _, getMobileBtn = ctx.CreateMobileToggle(el, function(enabled, removeBtn, saveBtn)
+		mobileToggle, _, getMobileBtn = ctx.CreateMobileToggle(labelPart, function(enabled, removeBtn, saveBtn)
 			if enabled then
 				saveBtn(ctx.CreateMobileBindButton(getShortKey(bind), function()
 					if cfg.Callback then pcall(function() cfg.Callback(bind) end) end
@@ -4718,43 +6202,42 @@ local function buildKeybindElement(ctx, reg, cfg, isSettings)
 		end)
 	end
 
-	local function updateStyle(style)
-		local edge = (style == 3 or style == 4) and 5 or 7
-		local boxH
-		if style == 3 or style == 4 then
-			el.Size = UDim2.new(1, 0, 0, 30)
-			lbl.TextSize = 12
-			bBtn.TextSize = 11
-			boxH = 20
-		else
-			el.Size = UDim2.new(1, 0, 0, 38)
-			lbl.TextSize = 13
-			bBtn.TextSize = 12
-			boxH = 24
-		end
-		local boxW = syncKeyBoxWidth(box, bBtn, boxH)
-		box.AnchorPoint = Vector2.new(1, 0.5)
-		box.Position = UDim2.new(1, -edge, 0.5, 0)
-		lbl.Position = UDim2.new(0, mobileToggle and 38 or 15, 0, 0)
-		lbl.Size = UDim2.new(1, -(boxW + 30 + (mobileToggle and 30 or 0)), 1, 0)
+	local function applyKBLayout()
+		local gap = 5
+		local textW = math.ceil(TextService:GetTextSize(bBtn.Text, bBtn.TextSize, bBtn.Font, Vector2.new(500, 100)).X)
+		local boxW = math.max(38, textW + 14)
+		kbContainer.Size = UDim2.new(0, boxW, 1, 0)
+		labelPart.Size = UDim2.new(1, -(boxW + gap), 1, 0)
 		if mobileToggle then
 			mobileToggle.AnchorPoint = Vector2.new(0, 0.5)
-			mobileToggle.Position = UDim2.new(0, 12, 0.5, 0)
-			mobileToggle.Size = UDim2.new(0, 20, 0, 20)
+			mobileToggle.Position = UDim2.new(0, 6, 0.5, 0)
+			mobileToggle.Size = UDim2.new(0, 16, 0, 16)
+			lbl.Position = UDim2.new(0, 26, 0, 0)
+			lbl.Size = UDim2.new(1, -34, 1, 0)
+		else
+			lbl.Position = UDim2.new(0, 12, 0, 0)
+			lbl.Size = UDim2.new(1, -24, 1, 0)
 		end
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
+	applyKBLayout()
+	ctx.TrackConnection(bBtn:GetPropertyChangedSignal("Font"):Connect(applyKBLayout))
 
+	ctx.TrackConnection(bBtn.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		ctx.TweenTheme(kbContainer, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(bBtn.MouseLeave:Connect(function()
+		ctx.TweenTheme(kbContainer, "Element", "BackgroundColor3", T_FAST)
+	end))
 	ctx.TrackConnection(bBtn.MouseButton1Click:Connect(function()
 		bBtn.Text = "..."
 		ctx.TweenTheme(bBtn, "Accent", "TextColor3", T_FAST)
-		updateStyle(ctx.THEME.ElementStyle)
+		applyKBLayout()
 		ctx.ActiveKeyBinder = function(keyCode)
 			bind = keyCode
 			bBtn.Text = getShortKey(bind)
 			ctx.TweenTheme(bBtn, "TextMuted", "TextColor3", T_FAST)
-			updateStyle(ctx.THEME.ElementStyle)
+			applyKBLayout()
 			local mb = getMobileBtn and getMobileBtn()
 			if mb then mb.Text = getShortKey(bind) end
 			if cfg.Callback then pcall(function() cfg.Callback(bind) end) end
@@ -4762,7 +6245,7 @@ local function buildKeybindElement(ctx, reg, cfg, isSettings)
 		end
 	end))
 
-	if not (isSettings and cfg.Name == "Open GUI Keybind") then
+	if not (isSettings and (cfg.Name == "Open GUI Keybind" or cfg.Name == "Radial Menu Keybind")) then
 		ctx.RegisterKeyListener(function(keyCode)
 			if bind and bind ~= Enum.KeyCode.Unknown and keyCode == bind then
 				if cfg.Callback then pcall(function() cfg.Callback(bind) end) end
@@ -4770,13 +6253,13 @@ local function buildKeybindElement(ctx, reg, cfg, isSettings)
 		end)
 	end
 
-	reg.RegisterElement(cfg.Name, el)
+	reg.RegisterElement(cfg.Name, row)
 
 	local api = {}
 	function api:SetKeybind(k)
 		bind = k
 		bBtn.Text = getShortKey(k)
-		updateStyle(ctx.THEME.ElementStyle)
+		applyKBLayout()
 		local mb = getMobileBtn and getMobileBtn()
 		if mb then mb.Text = getShortKey(bind) end
 		if ctx.Window.UpdateKeybinds then ctx.Window.UpdateKeybinds() end
@@ -4789,6 +6272,8 @@ local function buildKeybindElement(ctx, reg, cfg, isSettings)
 				api:SetKeybind(resolved)
 				if isSettings and cfg.Name == "Open GUI Keybind" then
 					ctx.Window:SetOpenKeybind(resolved)
+				elseif isSettings and cfg.Name == "Radial Menu Keybind" then
+					ctx.Window:SetRadialKeybind(resolved)
 				end
 			end
 		end
@@ -4851,12 +6336,20 @@ local function buildColorpickerElement(ctx, reg, cpConfig)
 		cpColors[1] = Color3.fromRGB(255, 255, 255)
 	end
 
-	local container = createElementBase(ctx, reg.Container, 38)
+	local container = createElementBase(ctx, reg.Container, 24)
+	ctx.TrackConnection(container.MouseEnter:Connect(function()
+		if ctx.IsDraggingWindow then return end
+		ctx.TweenTheme(container, "ElementHover", "BackgroundColor3", T_FAST)
+	end))
+	ctx.TrackConnection(container.MouseLeave:Connect(function()
+		ctx.TweenTheme(container, "Element", "BackgroundColor3", T_FAST)
+	end))
+
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -60, 1, 0)
-	label.Position = UDim2.new(0, 15, 0, 0)
+	label.Size = UDim2.new(1, -42, 1, 0)
+	label.Position = UDim2.new(0, 12, 0, 0)
 	label.BackgroundTransparency = 1
-	label.TextSize = 13
+	label.TextSize = 12
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = cpName
@@ -4881,9 +6374,9 @@ local function buildColorpickerElement(ctx, reg, cpConfig)
 	for i = 1, 4 do
 		if cpEnabled[i] then
 			local previewBox = Instance.new("TextButton")
-			previewBox.Size = UDim2.new(0, 24, 0, 24)
+			previewBox.Size = UDim2.new(0, 16, 0, 16)
 			previewBox.AnchorPoint = Vector2.new(1, 0.5)
-			previewBox.Position = UDim2.new(1, -7, 0.5, 0)
+			previewBox.Position = UDim2.new(1, -4, 0.5, 0)
 			previewBox.BackgroundColor3 = cpColors[i]
 			previewBox.BorderSizePixel = 0
 			previewBox.Text = ""
@@ -4906,15 +6399,11 @@ local function buildColorpickerElement(ctx, reg, cpConfig)
 		end
 	end
 
-	local function updateStyle(style)
-		local isCompact = (style == 3 or style == 4)
-		container.Size = UDim2.new(1, 0, 0, isCompact and 30 or 38)
-		label.TextSize = isCompact and 12 or 13
-		local boxSize = isCompact and 18 or 24
-		local edge = isCompact and 5 or 7
-		local gap = 6
+	do
+		local boxSize = 16
+		local edge = 4
+		local gap = 5
 		local offset = edge
-
 		for i = 4, 1, -1 do
 			if previewBoxes[i] then
 				previewBoxes[i].Size = UDim2.new(0, boxSize, 0, boxSize)
@@ -4922,10 +6411,8 @@ local function buildColorpickerElement(ctx, reg, cpConfig)
 				offset = offset + boxSize + gap
 			end
 		end
-		label.Size = UDim2.new(1, -(offset + 20), 1, 0)
+		label.Size = UDim2.new(1, -(offset + 16), 1, 0)
 	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
 
 	reg.RegisterElement(cpName, container)
 	fireCallback()
@@ -5018,12 +6505,12 @@ local function buildPictureElement(ctx, reg, picConfig)
 		if ctx.IsZooming then return end
 		if contentFrame.Parent then
 			local sc = reg.GetScale()
-			container.Size = UDim2.new(1, 0, 0, math.max(30, math.round(contentFrame.AbsoluteSize.Y / sc)))
+			container.Size = UDim2.new(1, 0, 0, math.max(28, math.round(contentFrame.AbsoluteSize.Y / sc)))
 		end
 	end
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12)
+	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 10), UDim.new(0, 10), UDim.new(0, 10), UDim.new(0, 10)
 	pad.Parent = contentFrame
 
 	local img = Instance.new("ImageLabel")
@@ -5040,7 +6527,7 @@ local function buildPictureElement(ctx, reg, picConfig)
 	rightTextLbl.TextWrapped = true
 	rightTextLbl.TextXAlignment = Enum.TextXAlignment.Left
 	rightTextLbl.TextYAlignment = Enum.TextYAlignment.Top
-	rightTextLbl.TextSize = 13
+	rightTextLbl.TextSize = 12
 	rightTextLbl.Parent = contentFrame
 	ctx.ApplyTheme(rightTextLbl, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(rightTextLbl, "SubtextFont", "Font")
@@ -5050,7 +6537,7 @@ local function buildPictureElement(ctx, reg, picConfig)
 	bottomTextLbl.TextWrapped = true
 	bottomTextLbl.TextXAlignment = Enum.TextXAlignment.Left
 	bottomTextLbl.TextYAlignment = Enum.TextYAlignment.Top
-	bottomTextLbl.TextSize = 13
+	bottomTextLbl.TextSize = 12
 	bottomTextLbl.Parent = contentFrame
 	ctx.ApplyTheme(bottomTextLbl, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(bottomTextLbl, "SubtextFont", "Font")
@@ -5062,19 +6549,19 @@ local function buildPictureElement(ctx, reg, picConfig)
 			return
 		end
 		local sc = reg.GetScale()
-		local fullW = (contentFrame.AbsoluteSize.X / sc) - 24
+		local fullW = (contentFrame.AbsoluteSize.X / sc) - 20
 		if fullW <= 0 then return end
 		local imgW = math.floor(fullW * (sizePct / 100))
 		local imgH = imgW
 		img.Size = UDim2.new(0, imgW, 0, imgH)
-		local availRightW = fullW - imgW - 14
+		local availRightW = fullW - imgW - 12
 
 		if sizePct == 100 or sizePct == 0 or availRightW < 40 or desc == "" then
 			rightTextLbl.Visible = false
 			bottomTextLbl.Visible = (desc ~= "")
 			img.Visible = (sizePct > 0)
 			bottomTextLbl.Size = UDim2.new(1, 0, 0, 0)
-			bottomTextLbl.Position = UDim2.new(0, 0, 0, sizePct > 0 and (imgH + 10) or 0)
+			bottomTextLbl.Position = UDim2.new(0, 0, 0, sizePct > 0 and (imgH + 8) or 0)
 			bottomTextLbl.Text = desc
 			bottomTextLbl.AutomaticSize = Enum.AutomaticSize.Y
 		else
@@ -5084,7 +6571,7 @@ local function buildPictureElement(ctx, reg, picConfig)
 			local l, r, splitIdx = 1, len, len
 			while l <= r do
 				local m = math.floor((l + r) / 2)
-				local bounds = TextService:GetTextSize(string.sub(desc, 1, m), 13, Enum.Font.Gotham, Vector2.new(availRightW, 10000))
+				local bounds = TextService:GetTextSize(string.sub(desc, 1, m), 12, Enum.Font.Gotham, Vector2.new(availRightW, 10000))
 				if bounds.Y > imgH then r = m - 1 else splitIdx = m; l = m + 1 end
 			end
 			if splitIdx < len then
@@ -5092,14 +6579,14 @@ local function buildPictureElement(ctx, reg, picConfig)
 				while safeIdx > 0 and string.sub(desc, safeIdx, safeIdx):match("%S") do safeIdx = safeIdx - 1 end
 				if safeIdx > 0 then splitIdx = safeIdx end
 			end
-			rightTextLbl.Position = UDim2.new(0, imgW + 14, 0, 0)
+			rightTextLbl.Position = UDim2.new(0, imgW + 12, 0, 0)
 			rightTextLbl.Size = UDim2.new(0, availRightW, 0, imgH)
 			rightTextLbl.Text = string.sub(desc, 1, splitIdx)
 			rightTextLbl.AutomaticSize = Enum.AutomaticSize.None
 			local bottomText = string.gsub(string.sub(desc, splitIdx + 1), "^%s+", "")
 			if bottomText ~= "" then
 				bottomTextLbl.Visible = true
-				bottomTextLbl.Position = UDim2.new(0, 0, 0, imgH + 10)
+				bottomTextLbl.Position = UDim2.new(0, 0, 0, imgH + 8)
 				bottomTextLbl.Size = UDim2.new(1, 0, 0, 0)
 				bottomTextLbl.Text = bottomText
 				bottomTextLbl.AutomaticSize = Enum.AutomaticSize.Y
@@ -5129,6 +6616,30 @@ local function buildObjectElement(ctx, reg, objConfig)
 	local rawObj = objConfig.Object
 	local sizePct = math.clamp(objConfig.Size or 100, 0, 100)
 	local desc = objConfig.Description or ""
+	local zoomMult = tonumber(objConfig.Zoom) or tonumber(objConfig.CameraZoom) or 1.45
+	local fixedDistance = tonumber(objConfig.CameraDistance) or tonumber(objConfig.Distance)
+
+	local function parseAngleInput(arg1, arg2)
+		local pDeg, yDeg = nil, nil
+		if typeof(arg1) == "Vector2" or typeof(arg1) == "Vector3" then
+			pDeg = arg1.X
+			yDeg = arg1.Y
+		elseif type(arg1) == "table" then
+			pDeg = arg1.Pitch or arg1.X or arg1[1]
+			yDeg = arg1.Yaw or arg1.Y or arg1[2]
+		elseif type(arg1) == "number" then
+			pDeg = arg1
+			yDeg = tonumber(arg2)
+		end
+		return pDeg, yDeg
+	end
+
+	local initPitchDeg, initYawDeg = parseAngleInput(objConfig.CameraAngle or objConfig.Angle or objConfig.Rotation)
+	if initPitchDeg == nil and objConfig.Pitch ~= nil then initPitchDeg = tonumber(objConfig.Pitch) end
+	if initYawDeg == nil and objConfig.Yaw ~= nil then initYawDeg = tonumber(objConfig.Yaw) end
+
+	local defaultRotX = math.rad(math.clamp(tonumber(initPitchDeg) or 0, -80, 80))
+	local defaultRotY = (initYawDeg ~= nil) and math.rad(tonumber(initYawDeg)) or math.pi
 
 	local container = createElementBase(ctx, reg.Container, 60)
 
@@ -5143,12 +6654,12 @@ local function buildObjectElement(ctx, reg, objConfig)
 		if ctx.IsZooming then return end
 		if contentFrame.Parent then
 			local sc = reg.GetScale()
-			container.Size = UDim2.new(1, 0, 0, math.max(30, math.round(contentFrame.AbsoluteSize.Y / sc)))
+			container.Size = UDim2.new(1, 0, 0, math.max(28, math.round(contentFrame.AbsoluteSize.Y / sc)))
 		end
 	end
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12)
+	pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 10), UDim.new(0, 10), UDim.new(0, 10), UDim.new(0, 10)
 	pad.Parent = contentFrame
 
 	local viewport = Instance.new("ViewportFrame")
@@ -5174,7 +6685,7 @@ local function buildObjectElement(ctx, reg, objConfig)
 	rightTextLbl.TextWrapped = true
 	rightTextLbl.TextXAlignment = Enum.TextXAlignment.Left
 	rightTextLbl.TextYAlignment = Enum.TextYAlignment.Top
-	rightTextLbl.TextSize = 13
+	rightTextLbl.TextSize = 12
 	rightTextLbl.Parent = contentFrame
 	ctx.ApplyTheme(rightTextLbl, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(rightTextLbl, "SubtextFont", "Font")
@@ -5184,7 +6695,7 @@ local function buildObjectElement(ctx, reg, objConfig)
 	bottomTextLbl.TextWrapped = true
 	bottomTextLbl.TextXAlignment = Enum.TextXAlignment.Left
 	bottomTextLbl.TextYAlignment = Enum.TextYAlignment.Top
-	bottomTextLbl.TextSize = 13
+	bottomTextLbl.TextSize = 12
 	bottomTextLbl.Parent = contentFrame
 	ctx.ApplyTheme(bottomTextLbl, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(bottomTextLbl, "SubtextFont", "Font")
@@ -5225,7 +6736,7 @@ local function buildObjectElement(ctx, reg, objConfig)
 		return nil
 	end
 
-	local currentClone, currentCenter, currentDistance, rotX, rotY, renderConn = nil, Vector3.new(0, 1.5, 0), 7.5, 0, math.pi, nil
+	local currentClone, currentCenter, currentDistance, rotX, rotY, renderConn = nil, Vector3.new(0, 1.5, 0), fixedDistance or 7.5, defaultRotX, defaultRotY, nil
 	local function updateCamera()
 		local rotCFrame = CFrame.Angles(0, rotY, 0) * CFrame.Angles(rotX, 0, 0)
 		camera.CFrame = CFrame.lookAt(currentCenter + (rotCFrame * Vector3.new(0, 0, currentDistance)), currentCenter)
@@ -5345,8 +6856,11 @@ local function buildObjectElement(ctx, reg, objConfig)
 		end
 
 		local maxDim = math.max(size.X, size.Y, size.Z, 0.1)
-		currentDistance = (maxDim / 2) / math.tan(math.rad(camera.FieldOfView / 2)) * 1.45
-		rotX, rotY = 0, math.pi
+		if fixedDistance then
+			currentDistance = math.max(0.2, fixedDistance)
+		else
+			currentDistance = (maxDim / 2) / math.tan(math.rad(camera.FieldOfView / 2)) * zoomMult
+		end
 		updateCamera()
 
 		renderConn = RS.RenderStepped:Connect(function()
@@ -5393,6 +6907,7 @@ local function buildObjectElement(ctx, reg, objConfig)
 				lastPos = curPos
 				rotY = rotY - (delta.X * 0.015)
 				rotX = math.clamp(rotX - (delta.Y * 0.015), -math.rad(80), math.rad(80))
+				updateCamera()
 			end)
 		end
 	end))
@@ -5404,19 +6919,19 @@ local function buildObjectElement(ctx, reg, objConfig)
 			return
 		end
 		local sc = reg.GetScale()
-		local fullW = (contentFrame.AbsoluteSize.X / sc) - 24
+		local fullW = (contentFrame.AbsoluteSize.X / sc) - 20
 		if fullW <= 0 then return end
 		local vpW = math.floor(fullW * (sizePct / 100))
 		local vpH = vpW
 		viewport.Size = UDim2.new(0, vpW, 0, vpH)
-		local availRightW = fullW - vpW - 14
+		local availRightW = fullW - vpW - 12
 
 		if sizePct == 100 or sizePct == 0 or availRightW < 40 or desc == "" then
 			rightTextLbl.Visible = false
 			bottomTextLbl.Visible = (desc ~= "")
 			viewport.Visible = (sizePct > 0)
 			bottomTextLbl.Size = UDim2.new(1, 0, 0, 0)
-			bottomTextLbl.Position = UDim2.new(0, 0, 0, sizePct > 0 and (vpH + 10) or 0)
+			bottomTextLbl.Position = UDim2.new(0, 0, 0, sizePct > 0 and (vpH + 8) or 0)
 			bottomTextLbl.Text = desc
 			bottomTextLbl.AutomaticSize = Enum.AutomaticSize.Y
 		else
@@ -5426,7 +6941,7 @@ local function buildObjectElement(ctx, reg, objConfig)
 			local l, r, splitIdx = 1, len, len
 			while l <= r do
 				local m = math.floor((l + r) / 2)
-				local bounds = TextService:GetTextSize(string.sub(desc, 1, m), 13, Enum.Font.Gotham, Vector2.new(availRightW, 10000))
+				local bounds = TextService:GetTextSize(string.sub(desc, 1, m), 12, Enum.Font.Gotham, Vector2.new(availRightW, 10000))
 				if bounds.Y > vpH then r = m - 1 else splitIdx = m; l = m + 1 end
 			end
 			if splitIdx < len then
@@ -5434,14 +6949,14 @@ local function buildObjectElement(ctx, reg, objConfig)
 				while safeIdx > 0 and string.sub(desc, safeIdx, safeIdx):match("%S") do safeIdx = safeIdx - 1 end
 				if safeIdx > 0 then splitIdx = safeIdx end
 			end
-			rightTextLbl.Position = UDim2.new(0, vpW + 14, 0, 0)
+			rightTextLbl.Position = UDim2.new(0, vpW + 12, 0, 0)
 			rightTextLbl.Size = UDim2.new(0, availRightW, 0, vpH)
 			rightTextLbl.Text = string.sub(desc, 1, splitIdx)
 			rightTextLbl.AutomaticSize = Enum.AutomaticSize.None
 			local bottomText = string.gsub(string.sub(desc, splitIdx + 1), "^%s+", "")
 			if bottomText ~= "" then
 				bottomTextLbl.Visible = true
-				bottomTextLbl.Position = UDim2.new(0, 0, 0, vpH + 10)
+				bottomTextLbl.Position = UDim2.new(0, 0, 0, vpH + 8)
 				bottomTextLbl.Size = UDim2.new(1, 0, 0, 0)
 				bottomTextLbl.Text = bottomText
 				bottomTextLbl.AutomaticSize = Enum.AutomaticSize.Y
@@ -5460,10 +6975,44 @@ local function buildObjectElement(ctx, reg, objConfig)
 	reg.RegisterElement(name, container)
 
 	local api = {}
-	function api:SetObject(newObj) rawObj = newObj; loadTargetObject(newObj) end
+	function api:SetObject(newObj)
+		rawObj = newObj
+		loadTargetObject(newObj)
+	end
+	function api:SetCameraAngle(arg1, arg2)
+		local pDeg, yDeg = parseAngleInput(arg1, arg2)
+		if pDeg ~= nil then rotX = math.rad(math.clamp(pDeg, -80, 80)) end
+		if yDeg ~= nil then rotY = math.rad(yDeg) end
+		updateCamera()
+	end
+	function api:GetCameraAngle()
+		return Vector2.new(math.deg(rotX), math.deg(rotY))
+	end
+	function api:SetRotation(rxRad, ryRad)
+		if type(rxRad) == "number" then rotX = math.clamp(rxRad, -math.rad(80), math.rad(80)) end
+		if type(ryRad) == "number" then rotY = ryRad end
+		updateCamera()
+	end
+	function api:GetRotation()
+		return rotX, rotY
+	end
+	function api:SetCameraDistance(dist)
+		if type(dist) == "number" then
+			fixedDistance = math.max(0.2, dist)
+			currentDistance = fixedDistance
+			updateCamera()
+		elseif dist == nil then
+			fixedDistance = nil
+			loadTargetObject(rawObj)
+		end
+	end
 	function api:SetSize(pct) sizePct = math.clamp(pct, 0, 100); updateLayout(true) end
 	function api:SetDescription(txt) desc = txt; updateLayout(true) end
-	function api:ResetRotation() rotX = 0; rotY = math.pi end
+	function api:ResetRotation()
+		rotX = defaultRotX
+		rotY = defaultRotY
+		updateCamera()
+	end
 	return api
 end
 
@@ -5472,7 +7021,7 @@ local function buildLabelElement(ctx, reg, text)
 	lbl.Size = UDim2.new(1, 0, 0, 0)
 	lbl.AutomaticSize = Enum.AutomaticSize.Y
 	lbl.BackgroundTransparency = 1
-	lbl.TextSize = 13
+	lbl.TextSize = 12
 	lbl.Text = text
 	lbl.TextWrapped = true
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -5480,12 +7029,6 @@ local function buildLabelElement(ctx, reg, text)
 	lbl.Parent = reg.Container
 	ctx.ApplyTheme(lbl, "TextMuted", "TextColor3")
 	ctx.ApplyTheme(lbl, "SubtextFont", "Font")
-
-	local function updateStyle(style)
-		lbl.TextSize = (style == 3 or style == 4) and 12 or 13
-	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
 	reg.RegisterElement(text, lbl)
 
 	local api = {}
@@ -5496,16 +7039,10 @@ end
 local function buildSectionElement(ctx, reg, text)
 	local hasText = type(text) == "string" and text ~= ""
 	local container = Instance.new("Frame")
-	container.Size = UDim2.new(1, 0, 0, 24)
+	container.Size = UDim2.new(1, 0, 0, 14)
 	container.BackgroundTransparency = 1
 	container.LayoutOrder = 2
 	container.Parent = reg.Container
-
-	local function updateStyle(style)
-		container.Size = UDim2.new(1, 0, 0, (style == 3 or style == 4) and 16 or 24)
-	end
-	table.insert(ctx.Window._styleCallbacks, updateStyle)
-	updateStyle(ctx.THEME.ElementStyle)
 
 	local label, leftLine, rightLine
 	local function updateLines(force)
@@ -5615,6 +7152,9 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 				return isMobile and 0.65 or 1
 			end
 			if ownerInfo.IsDetachedCheck and ownerInfo.IsDetachedCheck() then
+				if blockContainer:GetAttribute("IsInRadial") then
+					return isMobile and 0.65 or 1
+				end
 				return 1
 			end
 			return isMobile and 0.65 or 1
@@ -5633,7 +7173,7 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 				ctx.Window._themeControls[bName .. "~" .. elName] = { Type = elType, API = api }
 			else
 				ctx.Window._configElements[uniqueId] = { Type = elType, API = api }
-				if elType == "Keybind" or elType == "ButtonKeybind" or (elType == "Toggle" and hasBind) then
+				if elType == "Keybind" or ((elType == "Toggle" or elType == "Button") and hasBind) then
 					ctx.Window._keybindElements[uniqueId] = { Type = elType, API = api }
 				end
 			end
@@ -5658,7 +7198,6 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 	function BlockObj:CreatePicture(c) return buildPictureElement(ctx, reg, c) end
 	function BlockObj:CreateObject(c) return buildObjectElement(ctx, reg, c) end
 	function BlockObj:CreateButton(c) return buildButtonElement(ctx, reg, c) end
-	function BlockObj:CreateButtonKeybind(c) return buildButtonKeybindElement(ctx, reg, c) end
 	function BlockObj:CreateToggle(c) return buildToggleElement(ctx, reg, c) end
 	function BlockObj:CreateInput(c) return buildInputElement(ctx, reg, c) end
 	function BlockObj:CreateDropdown(c) return buildDropdownElement(ctx, reg, c) end
@@ -5708,7 +7247,7 @@ local function populateSettingsTab(ctx)
 	local currentThemeAutoLoad = safeReadFile(themeAutoLoadPath)
 	currentThemeAutoLoad = currentThemeAutoLoad and currentThemeAutoLoad:match("^%s*(.-)%s*$") or ""
 
-	local themeNameInput = ThemeSaveBlock:CreateInput({ Name = "Theme Name", Placeholder = "Enter theme name..." })
+	local themeNameInput = ThemeSaveBlock:CreateInput({ Name = "Theme Name" })
 	local themeDropdown = ThemeSaveBlock:CreateDropdown({
 		Name = "Select Theme",
 		Options = getThemes(),
@@ -5827,17 +7366,17 @@ local function populateSettingsTab(ctx)
 		task.defer(syncEditorBlock)
 
 		local blockPadding = Instance.new("UIPadding")
-		blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12)
+		blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8)
 		blockPadding.Parent = blockInner
 
 		local blockLayout = Instance.new("UIListLayout")
 		blockLayout.FillDirection = Enum.FillDirection.Vertical
 		blockLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		blockLayout.Padding = UDim.new(0, 6)
+		blockLayout.Padding = UDim.new(0, 5)
 		blockLayout.Parent = blockInner
 
 		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Size = UDim2.new(1, 0, 0, 20)
+		titleLbl.Size = UDim2.new(1, 0, 0, 18)
 		titleLbl.BackgroundTransparency = 1
 		titleLbl.TextSize = 13
 		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -5852,22 +7391,6 @@ local function populateSettingsTab(ctx)
 		div.BorderSizePixel = 0
 		div.Parent = blockInner
 		ctx.ApplyTheme(div, "Outlines", "BackgroundColor3")
-
-		local function updateStyle(style)
-			if style == 3 or style == 4 then
-				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
-				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
-				blockLayout.Padding = UDim.new(0, 4)
-				titleLbl.Size = UDim2.new(1, 0, 0, 16)
-			else
-				blockPadding.PaddingTop, blockPadding.PaddingBottom = UDim.new(0, 12), UDim.new(0, 12)
-				blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
-				blockLayout.Padding = UDim.new(0, 6)
-				titleLbl.Size = UDim2.new(1, 0, 0, 20)
-			end
-		end
-		table.insert(Window._styleCallbacks, updateStyle)
-		updateStyle(THEME.ElementStyle)
 
 		local editorOwnerInfo = {
 			IsEditor = true,
@@ -5898,7 +7421,7 @@ local function populateSettingsTab(ctx)
 	transBlock:CreateSlider({ Name = "HUD", Min = 0, Max = 100, Step = 1, Default = math.round(THEME.HUDTransparency * 100), Callback = function(v) ctx.UpdateTheme("HUDTransparency", v / 100) end })
 
 	local miscBlock = createEditorBlock("Fonts & Extras", "Left")
-	miscBlock:CreateInput({ Name = "Bg Image ID", Placeholder = "rbxassetid://...", Default = THEME.BackgroundImage or "", Callback = function(t) ctx.UpdateTheme("BackgroundImage", t) end })
+	miscBlock:CreateInput({ Name = "Bg Image ID", Default = THEME.BackgroundImage or "", Callback = function(t) ctx.UpdateTheme("BackgroundImage", t) end })
 	miscBlock:CreateDropdown({ Name = "Primary Font", Options = FontsList, Default = THEME.TextFont, Callback = function(v) ctx.UpdateTheme("TextFont", v) end })
 	miscBlock:CreateDropdown({ Name = "Subtext Font", Options = FontsList, Default = THEME.SubtextFont, Callback = function(v) ctx.UpdateTheme("SubtextFont", v) end })
 
@@ -5917,6 +7440,16 @@ local function populateSettingsTab(ctx)
 		Callback = function(key) Window:SetOpenKeybind(key) end
 	})
 	layoutBlock:CreateToggle({
+		Name = "Radial Menu",
+		Default = ctx.RadialEnabled,
+		Callback = function(s) Window:SetRadialEnabled(s) end
+	})
+	layoutBlock:CreateKeybind({
+		Name = "Radial Menu Keybind",
+		Default = ctx.RadialKeybind,
+		Callback = function(key) Window:SetRadialKeybind(key) end
+	})
+	layoutBlock:CreateToggle({
 		Name = "Main GUI Outline",
 		Default = THEME.MainOutlineEnabled,
 		Callback = function(s) ctx.UpdateMainOutline(s) end
@@ -5932,16 +7465,6 @@ local function populateSettingsTab(ctx)
 		Default = THEME.InternalOutlines,
 		Callback = function(opt) ctx.UpdateInternalOutlines(opt) end
 	})
-	layoutBlock:CreateDropdown({
-		Name = "GUI Style",
-		Options = { "Style 1", "Style 2", "Style 3", "Style 4" },
-		Default = "Style " .. tostring(THEME.ElementStyle or 1),
-		Callback = function(opt)
-			THEME.ElementStyle = tonumber(opt:match("%d+")) or 1
-			for _, cb in ipairs(Window._styleCallbacks) do cb(THEME.ElementStyle) end
-			ctx.FullUpdateLayout()
-		end
-	})
 	layoutBlock:CreateToggle({
 		Name = "Open/Close Animation",
 		Default = THEME.OpenCloseAnimation,
@@ -5954,16 +7477,6 @@ local function populateSettingsTab(ctx)
 		Callback = function(opt)
 			THEME.CloseAnimation = (opt == "Fade Slide Up" and 2) or (opt == "Zoom Fade" and 3) or (opt == "Slide Right" and 4) or 1
 		end
-	})
-	layoutBlock:CreateToggle({
-		Name = "Auto Adapt Dropdowns",
-		Default = THEME.AutoDropdownWidth,
-		Callback = function(s) ctx.UpdateAutoDropdownWidth(s) end
-	})
-	layoutBlock:CreateToggle({
-		Name = "Independent Column Scroll",
-		Default = THEME.IndependentScroll,
-		Callback = function(s) ctx.UpdateIndependentScroll(s) end
 	})
 	layoutBlock:CreateToggle({
 		Name = "Show Watermark",
@@ -6047,7 +7560,7 @@ local function populateSettingsTab(ctx)
 	local currentAutoLoad = safeReadFile(autoLoadPath)
 	currentAutoLoad = currentAutoLoad and currentAutoLoad:match("^%s*(.-)%s*$") or ""
 
-	local configNameInput = configBlock:CreateInput({ Name = "Config Name", Placeholder = "Enter name..." })
+	local configNameInput = configBlock:CreateInput({ Name = "Config Name" })
 	local configDropdown = configBlock:CreateDropdown({
 		Name = "Select Config",
 		Options = getConfigs(),
@@ -6215,6 +7728,16 @@ function Library.CreateWindow(arg1, arg2)
 		local v = getSetting(k)
 		if v ~= nil then THEME[k] = v end
 	end
+	if customTheme.ElementHover == nil and config.ElementHover == nil then
+		local c = THEME.Element
+		local lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+		THEME.ElementHover = (lum > 0.65) and c:Lerp(Color3.new(0, 0, 0), 0.08) or c:Lerp(Color3.new(1, 1, 1), 0.05)
+	end
+	if customTheme.CardHover == nil and config.CardHover == nil then
+		local c = THEME.Card
+		local lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+		THEME.CardHover = (lum > 0.65) and c:Lerp(Color3.new(0, 0, 0), 0.08) or c:Lerp(Color3.new(1, 1, 1), 0.05)
+	end
 	THEME.HUDTransparency = math.clamp(tonumber(THEME.HUDTransparency) or 0, 0, 1)
 
 	local openCloseAnim = THEME.OpenCloseAnimation ~= false
@@ -6238,19 +7761,6 @@ function Library.CreateWindow(arg1, arg2)
 	end
 	THEME.OpenCloseAnimation = openCloseAnim
 
-	local autoDropW = getSetting("AutoDropdownWidth", nil)
-	if autoDropW == nil then autoDropW = getSetting("DropdownAutoWidth", nil) end
-	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdown", nil) end
-	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdowns", nil) end
-	if autoDropW == nil then autoDropW = getSetting("AutoAdaptDropdownWidth", nil) end
-	if autoDropW ~= nil then THEME.AutoDropdownWidth = (autoDropW == true) end
-
-	local indepScroll = getSetting("IndependentScroll", nil)
-	if indepScroll == nil then indepScroll = getSetting("IndependentColumnScroll", nil) end
-	if indepScroll == nil then indepScroll = getSetting("SeparateColumnScroll", nil) end
-	if indepScroll == nil then indepScroll = getSetting("SplitScroll", nil) end
-	if indepScroll ~= nil then THEME.IndependentScroll = (indepScroll == true) end
-
 	local keybindsEnabled = getSetting("ShowKeybindsHUD", nil)
 	if keybindsEnabled == nil then
 		if config.Keybinds ~= nil then keybindsEnabled = config.Keybinds
@@ -6258,6 +7768,15 @@ function Library.CreateWindow(arg1, arg2)
 		elseif config.KeybindsHUD ~= nil then keybindsEnabled = config.KeybindsHUD
 		else keybindsEnabled = true end
 	end
+
+	local radialEnabled = config.RadialMenu
+	if radialEnabled == nil then radialEnabled = config.RadialEnabled end
+	if radialEnabled == nil then radialEnabled = getSetting("RadialMenu", nil) end
+	if radialEnabled == nil then radialEnabled = getSetting("RadialEnabled", nil) end
+	if radialEnabled == nil then radialEnabled = true end
+
+	local initRadialKey = config.RadialKeybind
+	if initRadialKey == nil then initRadialKey = getSetting("RadialKeybind", nil) end
 
 	local initFlags = {
 		Watermark = getSetting("ShowWatermark", config.Watermark ~= false),
@@ -6277,9 +7796,6 @@ function Library.CreateWindow(arg1, arg2)
 		Tabs = {},
 		CurrentTab = nil,
 		_connections = {},
-		_styleCallbacks = {},
-		_dropdownAutoCallbacks = {},
-		_columnScrollCallbacks = {},
 		_detachedBlocks = {},
 		_openPopups = {},
 		ActivePopupClose = nil,
@@ -6309,6 +7825,8 @@ function Library.CreateWindow(arg1, arg2)
 		ElementRadius = elCornerNum,
 		HUDRadius = hudCornerNum,
 		OpenKeybind = resolveKeycode(getSetting("OpenKeybind")) or Enum.KeyCode.RightShift,
+		RadialKeybind = resolveKeycode(initRadialKey) or Enum.KeyCode.V,
+		RadialEnabled = (radialEnabled == true),
 		IsUIOpen = true,
 		IsZooming = false,
 		IsDraggingWindow = false,
@@ -6377,7 +7895,7 @@ function Library.CreateWindow(arg1, arg2)
 
 	function ctx.CreateMobileToggle(parent, callback)
 		local box = Instance.new("TextButton")
-		box.Size = UDim2.new(0, 20, 0, 20)
+		box.Size = UDim2.new(0, 18, 0, 18)
 		box.BackgroundTransparency = 1
 		box.Text = ""
 		box.ZIndex = 5
@@ -6434,8 +7952,8 @@ function Library.CreateWindow(arg1, arg2)
 		local maxAvailW = (viewport.X / uiScaleValue) - 40
 		local maxAvailH = (viewport.Y / uiScaleValue) - 40
 		local minUIW, minUIH = isMobile and 350 or 500, isMobile and 250 or 350
-		finalW = math.clamp(reqW, minUIW, math.max(minUIW, maxAvailW))
-		finalH = math.clamp(reqH, minUIH, math.max(minUIH, maxAvailH))
+		finalW = safeClamp(reqW, minUIW, math.max(minUIW, maxAvailW))
+		finalH = safeClamp(reqH, minUIH, math.max(minUIH, maxAvailH))
 	end
 
 	local wrapper = Instance.new("Frame")
@@ -6633,19 +8151,13 @@ function Library.CreateWindow(arg1, arg2)
 	ctx.ResizeHitbox = resizeHitbox
 	ctx.TrackClickGuard(resizeHitbox)
 
-	local arcOuterStroke
+	local updateResizeCorner
 	do
 		local GAP, STROKE_THICK = 5, 4
-		local R_CENTER = mainCornerNum + GAP
-		local FRAME_R = R_CENTER - (STROKE_THICK / 2)
-		local OUTER_R = R_CENTER + (STROKE_THICK / 2)
 		local CAP_OFF = 4
-		local CAP_X = math.sqrt(math.max(0, R_CENTER^2 - CAP_OFF^2)) + 0.5
 		local CAP_SIZE = STROKE_THICK + 0.6
 
 		local arcMaster = Instance.new("Frame")
-		arcMaster.Size = UDim2.new(0, OUTER_R, 0, OUTER_R)
-		arcMaster.Position = UDim2.new(1, -mainCornerNum, 1, -mainCornerNum)
 		arcMaster.BackgroundTransparency = 1
 		arcMaster.ZIndex = 3
 		arcMaster.Parent = contentWrapper
@@ -6658,7 +8170,6 @@ function Library.CreateWindow(arg1, arg2)
 		arcClipped.Parent = arcMaster
 
 		local arcOuter = Instance.new("Frame")
-		arcOuter.Size = UDim2.new(0, FRAME_R * 2, 0, FRAME_R * 2)
 		arcOuter.Position = UDim2.new(0, -CAP_OFF, 0, -CAP_OFF)
 		arcOuter.AnchorPoint = Vector2.new(0.5, 0.5)
 		arcOuter.BackgroundTransparency = 1
@@ -6666,9 +8177,8 @@ function Library.CreateWindow(arg1, arg2)
 
 		local aC = Instance.new("UICorner")
 		aC.Parent = arcOuter
-		ctx.RegisterCorner(aC, "Main", GAP - (STROKE_THICK / 2))
 
-		arcOuterStroke = Instance.new("UIStroke")
+		local arcOuterStroke = Instance.new("UIStroke")
 		arcOuterStroke.Thickness = STROKE_THICK
 		arcOuterStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		arcOuterStroke.Parent = arcOuter
@@ -6676,7 +8186,6 @@ function Library.CreateWindow(arg1, arg2)
 
 		local topCap = Instance.new("Frame")
 		topCap.Size = UDim2.new(0, CAP_SIZE, 0, CAP_SIZE)
-		topCap.Position = UDim2.new(0, CAP_X, 0, CAP_OFF)
 		topCap.AnchorPoint = Vector2.new(0.5, 0.5)
 		topCap.BorderSizePixel = 0
 		topCap.Parent = arcMaster
@@ -6686,9 +8195,36 @@ function Library.CreateWindow(arg1, arg2)
 		tcC.Parent = topCap
 
 		local leftCap = topCap:Clone()
-		leftCap.Position = UDim2.new(0, CAP_OFF, 0, CAP_X)
 		leftCap.Parent = arcMaster
 		ctx.ApplyTheme(leftCap, "TextMuted", "BackgroundColor3")
+
+		updateResizeCorner = function(r)
+			r = math.max(0, tonumber(r) or 0)
+			local effR = math.max(18, r)
+			local R_CENTER = effR + GAP
+			local FRAME_R = R_CENTER - (STROKE_THICK / 2)
+			local OUTER_R = R_CENTER + (STROKE_THICK / 2)
+			local cornerR = (r == 0) and 0 or (r + GAP - (STROKE_THICK / 2))
+			local straightLen = FRAME_R - cornerR
+			local capPosX
+			if r == 0 or CAP_OFF <= straightLen then
+				capPosX = R_CENTER
+			else
+				local dy = CAP_OFF - straightLen
+				local arcCenterR = cornerR + (STROKE_THICK / 2)
+				capPosX = straightLen + math.sqrt(math.max(0, arcCenterR * arcCenterR - dy * dy))
+			end
+
+			arcMaster.Size = UDim2.new(0, OUTER_R, 0, OUTER_R)
+			arcMaster.Position = UDim2.new(1, -effR, 1, -effR)
+			arcOuter.Size = UDim2.new(0, FRAME_R * 2, 0, FRAME_R * 2)
+			aC.CornerRadius = UDim.new(0, cornerR)
+			topCap.Position = UDim2.new(0, capPosX, 0, CAP_OFF)
+			leftCap.Position = UDim2.new(0, CAP_OFF, 0, capPosX)
+		end
+
+		updateResizeCorner(mainCornerNum)
+		ctx.OnMainRadiusChanged = updateResizeCorner
 	end
 
 	ctx.TrackConnection(resizeHitbox.InputBegan:Connect(function(input)
@@ -6701,7 +8237,7 @@ function Library.CreateWindow(arg1, arg2)
 				local minW, minH = isMobile and 350 or 500, isMobile and 250 or 350
 				local maxW = math.max(minW, (sw / uiScaleValue) - 40)
 				local maxH = math.max(minH, (sh / uiScaleValue) - 40)
-				wrapper.Size = UDim2.new(0, math.round(math.clamp(startSize.X + (delta.X * 2), minW, maxW)), 0, math.round(math.clamp(startSize.Y + (delta.Y * 2), minH, maxH)))
+				wrapper.Size = UDim2.new(0, math.round(safeClamp(startSize.X + (delta.X * 2), minW, maxW)), 0, math.round(safeClamp(startSize.Y + (delta.Y * 2), minH, maxH)))
 				if #Window._openPopups > 0 then ctx.SyncOpenPopups() end
 				if ctx.PositionEditorNearGUI then ctx.PositionEditorNearGUI() end
 			end)
@@ -6825,7 +8361,7 @@ function Library.CreateWindow(arg1, arg2)
 	tabListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	tabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-	tabListLayout.Padding = UDim.new(0, 4)
+	tabListLayout.Padding = UDim.new(0, 2)
 	tabListLayout.Parent = tabList
 
 	local tabListPadding = Instance.new("UIPadding")
@@ -6850,7 +8386,7 @@ function Library.CreateWindow(arg1, arg2)
 	settingsLayout.Parent = settingsContainer
 
 	local dividerContainer = Instance.new("Frame")
-	dividerContainer.Size = UDim2.new(1, 0, 0, 16)
+	dividerContainer.Size = UDim2.new(1, 0, 0, 14)
 	dividerContainer.BackgroundTransparency = 1
 	dividerContainer.LayoutOrder = 9998
 	dividerContainer.Parent = tabList
@@ -7096,34 +8632,10 @@ function Library.CreateWindow(arg1, arg2)
 	pagesFolder.Parent = main
 
 	local function createColumnsContainer(parentFrame)
-		local unifiedScroll = Instance.new("ScrollingFrame")
-		unifiedScroll.Name = "UnifiedScroll"
-		unifiedScroll.Size = UDim2.fromScale(1, 1)
-		unifiedScroll.BackgroundTransparency = 1
-		unifiedScroll.BorderSizePixel = 0
-		unifiedScroll.ScrollBarThickness = 0
-		unifiedScroll.ScrollingEnabled = true
-		unifiedScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-		unifiedScroll.ClipsDescendants = true
-		unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-		unifiedScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
-		unifiedScroll.Parent = parentFrame
-
-		local unifiedRow = Instance.new("Frame")
-		unifiedRow.Name = "UnifiedRow"
-		unifiedRow.Size = UDim2.new(1, 0, 0, 0)
-		unifiedRow.AutomaticSize = Enum.AutomaticSize.Y
-		unifiedRow.BackgroundTransparency = 1
-		unifiedRow.BorderSizePixel = 0
-		unifiedRow.Parent = unifiedScroll
-
-		local unifiedPadding = Instance.new("UIPadding")
-		unifiedPadding.Parent = unifiedRow
-
-		local unifiedLayout = Instance.new("UIListLayout")
-		unifiedLayout.FillDirection = Enum.FillDirection.Horizontal
-		unifiedLayout.SortOrder = Enum.SortOrder.LayoutOrder
-		unifiedLayout.Parent = unifiedRow
+		local pad = 8
+		local horizPad = 6
+		local gap = 4
+		local colOff = gap / 2
 
 		local splitHost = Instance.new("Frame")
 		splitHost.Name = "SplitScrollHost"
@@ -7131,19 +8643,22 @@ function Library.CreateWindow(arg1, arg2)
 		splitHost.BackgroundTransparency = 1
 		splitHost.BorderSizePixel = 0
 		splitHost.ClipsDescendants = true
-		splitHost.Visible = false
 		splitHost.Parent = parentFrame
 
 		local splitPadding = Instance.new("UIPadding")
+		splitPadding.PaddingLeft = UDim.new(0, horizPad)
+		splitPadding.PaddingRight = UDim.new(0, horizPad)
 		splitPadding.Parent = splitHost
 
 		local splitLayout = Instance.new("UIListLayout")
 		splitLayout.FillDirection = Enum.FillDirection.Horizontal
 		splitLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		splitLayout.Padding = UDim.new(0, gap)
 		splitLayout.Parent = splitHost
 
 		local function makeSplitCol(order)
 			local sc = Instance.new("ScrollingFrame")
+			sc.Size = UDim2.new(0.5, -colOff, 1, 0)
 			sc.BackgroundTransparency = 1
 			sc.BorderSizePixel = 0
 			sc.ScrollBarThickness = 0
@@ -7156,115 +8671,43 @@ function Library.CreateWindow(arg1, arg2)
 			sc.Parent = splitHost
 
 			local sp = Instance.new("UIPadding")
+			sp.PaddingTop = UDim.new(0, pad)
+			sp.PaddingBottom = UDim.new(0, pad)
 			sp.Parent = sc
-			return sc, sp
-		end
 
-		local leftScroll, leftScrollPad = makeSplitCol(1)
-		local rightScroll, rightScrollPad = makeSplitCol(2)
-
-		local function makeColumn(order)
 			local col = Instance.new("Frame")
+			col.Size = UDim2.new(1, 0, 0, 0)
 			col.BackgroundTransparency = 1
 			col.BorderSizePixel = 0
 			col.ClipsDescendants = false
 			col.AutomaticSize = Enum.AutomaticSize.Y
-			col.LayoutOrder = order
-			col.Parent = unifiedRow
+			col.Parent = sc
 
 			local colLayout = Instance.new("UIListLayout")
 			colLayout.SortOrder = Enum.SortOrder.LayoutOrder
+			colLayout.Padding = UDim.new(0, pad)
 			colLayout.Parent = col
 
 			local colPad = Instance.new("UIPadding")
 			colPad.PaddingLeft = UDim.new(0, 2)
 			colPad.PaddingRight = UDim.new(0, 2)
 			colPad.Parent = col
-			return col, colLayout
+
+			return sc, col, colLayout
 		end
 
-		local leftCol, leftLayout = makeColumn(1)
-		local rightCol, rightLayout = makeColumn(2)
+		local leftScroll, leftCol, leftLayout = makeSplitCol(1)
+		local rightScroll, rightCol, rightLayout = makeSplitCol(2)
 
 		local function syncCanvasSize()
 			if ctx.IsZooming or not parentFrame.Parent then return end
-			local style = THEME.ElementStyle
-			local compact = (style == 3 or style == 4)
-			local pad = compact and 8 or 14
-			if THEME.IndependentScroll == true then
-				local lh = math.ceil(math.max(leftLayout.AbsoluteContentSize.Y, leftCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
-				local rh = math.ceil(math.max(rightLayout.AbsoluteContentSize.Y, rightCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
-				leftScroll.CanvasSize = UDim2.new(0, 0, 0, lh)
-				rightScroll.CanvasSize = UDim2.new(0, 0, 0, rh)
-			else
-				local maxColH = math.max(
-					leftLayout.AbsoluteContentSize.Y,
-					rightLayout.AbsoluteContentSize.Y,
-					leftCol.AbsoluteSize.Y,
-					rightCol.AbsoluteSize.Y
-				)
-				local totalH = math.max(
-					math.ceil(unifiedRow.AbsoluteSize.Y / uiScaleValue),
-					math.ceil(maxColH / uiScaleValue) + (pad * 2)
-				)
-				unifiedScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
-			end
-		end
-
-		local function applyColumnLayout()
-			local style = THEME.ElementStyle
-			local compact = (style == 3 or style == 4)
-			local pad = compact and 8 or 14
-			local horizPad = pad - 2
-			local gap = pad - 4
-			local colOff = gap / 2
-			local indep = (THEME.IndependentScroll == true)
-
-			leftLayout.Padding = UDim.new(0, pad)
-			rightLayout.Padding = UDim.new(0, pad)
-
-			if indep then
-				unifiedScroll.Visible = false
-				unifiedScroll.CanvasPosition = Vector2.zero
-				splitHost.Visible = true
-
-				splitPadding.PaddingLeft = UDim.new(0, horizPad)
-				splitPadding.PaddingRight = UDim.new(0, horizPad)
-				splitLayout.Padding = UDim.new(0, gap)
-
-				leftScroll.Size = UDim2.new(0.5, -colOff, 1, 0)
-				rightScroll.Size = UDim2.new(0.5, -colOff, 1, 0)
-				leftScrollPad.PaddingTop = UDim.new(0, pad)
-				leftScrollPad.PaddingBottom = UDim.new(0, pad)
-				rightScrollPad.PaddingTop = UDim.new(0, pad)
-				rightScrollPad.PaddingBottom = UDim.new(0, pad)
-
-				if leftCol.Parent ~= leftScroll then leftCol.Parent = leftScroll end
-				if rightCol.Parent ~= rightScroll then rightCol.Parent = rightScroll end
-				leftCol.Size = UDim2.new(1, 0, 0, 0)
-				rightCol.Size = UDim2.new(1, 0, 0, 0)
-			else
-				splitHost.Visible = false
-				leftScroll.CanvasPosition = Vector2.zero
-				rightScroll.CanvasPosition = Vector2.zero
-				unifiedScroll.Visible = true
-
-				unifiedPadding.PaddingTop = UDim.new(0, pad)
-				unifiedPadding.PaddingBottom = UDim.new(0, pad)
-				unifiedPadding.PaddingLeft = UDim.new(0, horizPad)
-				unifiedPadding.PaddingRight = UDim.new(0, horizPad)
-				unifiedLayout.Padding = UDim.new(0, gap)
-
-				if leftCol.Parent ~= unifiedRow then leftCol.Parent = unifiedRow end
-				if rightCol.Parent ~= unifiedRow then rightCol.Parent = unifiedRow end
-				leftCol.Size = UDim2.new(0.5, -colOff, 0, 0)
-				rightCol.Size = UDim2.new(0.5, -colOff, 0, 0)
-			end
-			syncCanvasSize()
+			local lh = math.ceil(math.max(leftLayout.AbsoluteContentSize.Y, leftCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
+			local rh = math.ceil(math.max(rightLayout.AbsoluteContentSize.Y, rightCol.AbsoluteSize.Y) / uiScaleValue) + (pad * 2)
+			leftScroll.CanvasSize = UDim2.new(0, 0, 0, lh)
+			rightScroll.CanvasSize = UDim2.new(0, 0, 0, rh)
 		end
 
 		local function resetScroll()
-			unifiedScroll.CanvasPosition = Vector2.zero
 			leftScroll.CanvasPosition = Vector2.zero
 			rightScroll.CanvasPosition = Vector2.zero
 		end
@@ -7273,15 +8716,12 @@ function Library.CreateWindow(arg1, arg2)
 		ctx.TrackConnection(rightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(leftCol:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(rightCol:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
-		ctx.TrackConnection(unifiedRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 		ctx.TrackConnection(parentFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCanvasSize))
 
-		table.insert(Window._styleCallbacks, applyColumnLayout)
-		table.insert(Window._columnScrollCallbacks, applyColumnLayout)
-		applyColumnLayout()
+		syncCanvasSize()
 		task.defer(syncCanvasSize)
 
-		return unifiedScroll, leftCol, rightCol, syncCanvasSize, resetScroll
+		return splitHost, leftCol, rightCol, syncCanvasSize, resetScroll
 	end
 
 	local searchPage = Instance.new("Frame")
@@ -7293,7 +8733,7 @@ function Library.CreateWindow(arg1, arg2)
 	searchPage.Parent = pagesFolder
 	ctx.SearchPage = searchPage
 
-	local searchPageContent, searchLeftCol, searchRightCol, syncSearchColumns, resetSearchScroll = createColumnsContainer(searchPage)
+	local _, searchLeftCol, searchRightCol, syncSearchColumns, resetSearchScroll = createColumnsContainer(searchPage)
 
 	local function constructMockBlock(bName, bIcon, parent)
 		local bc = Instance.new("Frame")
@@ -7317,20 +8757,18 @@ function Library.CreateWindow(arg1, arg2)
 			if bc.Parent then bc.Size = UDim2.new(1, 0, 0, math.max(30, math.round(bcInner.AbsoluteSize.Y / uiScaleValue))) end
 		end))
 
-		local compact = (THEME.ElementStyle == 3 or THEME.ElementStyle == 4)
 		local bp = Instance.new("UIPadding")
-		local pVal = compact and 8 or 12
-		bp.PaddingTop, bp.PaddingBottom, bp.PaddingLeft, bp.PaddingRight = UDim.new(0, pVal), UDim.new(0, pVal), UDim.new(0, pVal), UDim.new(0, pVal)
+		bp.PaddingTop, bp.PaddingBottom, bp.PaddingLeft, bp.PaddingRight = UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8)
 		bp.Parent = bcInner
 
 		local bl = Instance.new("UIListLayout")
 		bl.FillDirection = Enum.FillDirection.Vertical
 		bl.SortOrder = Enum.SortOrder.LayoutOrder
-		bl.Padding = UDim.new(0, compact and 4 or 6)
+		bl.Padding = UDim.new(0, 5)
 		bl.Parent = bcInner
 
 		local header = Instance.new("Frame")
-		header.Size = UDim2.new(1, 0, 0, compact and 22 or 26)
+		header.Size = UDim2.new(1, 0, 0, 22)
 		header.BackgroundTransparency = 1
 		header.LayoutOrder = 0
 		header.Parent = bcInner
@@ -7344,8 +8782,7 @@ function Library.CreateWindow(arg1, arg2)
 
 		if bIcon and bIcon ~= "" then
 			local bi = Instance.new("ImageLabel")
-			local s = compact and 22 or 26
-			bi.Size = UDim2.new(0, s, 0, s)
+			bi.Size = UDim2.new(0, 22, 0, 22)
 			bi.BackgroundTransparency = 1
 			bi.Image = bIcon
 			bi.Parent = header
@@ -7374,6 +8811,7 @@ function Library.CreateWindow(arg1, arg2)
 
 	local lastSearchQuery = ""
 	local movedSearchEntries = {}
+	local savedSearchQuery = nil
 	ctx.TrackConnection(searchInput:GetPropertyChangedSignal("Text"):Connect(function()
 		local q = string.lower(searchInput.Text)
 		if q == lastSearchQuery then return end
@@ -7436,6 +8874,21 @@ function Library.CreateWindow(arg1, arg2)
 		ctx.SyncOpenPopups()
 	end))
 
+	function ctx.PauseSearchForRadial()
+		if searchInput.Text ~= "" and savedSearchQuery == nil then
+			savedSearchQuery = searchInput.Text
+			searchInput.Text = ""
+		end
+	end
+
+	function ctx.RestoreSearchAfterRadial()
+		if savedSearchQuery ~= nil then
+			local q = savedSearchQuery
+			savedSearchQuery = nil
+			searchInput.Text = q
+		end
+	end
+
 	local sidebarResizer = Instance.new("TextButton")
 	sidebarResizer.Size = UDim2.new(0, 12, 1, 0)
 	sidebarResizer.Position = UDim2.new(0, ctx.CurrentSidebarWidth, 0, 0)
@@ -7462,7 +8915,7 @@ function Library.CreateWindow(arg1, arg2)
 		local isCollapsed = (effWidth < 115) or isTopOrBottom
 		local r = math.max(0, ctx.MainRadius)
 
-		tabListLayout.Padding = UDim.new(0, (THEME.ElementStyle == 3 or THEME.ElementStyle == 4) and 2 or 4)
+		tabListLayout.Padding = UDim.new(0, 2)
 		sidebarResizer.Visible = not SIDEBAR_STATE.Detached
 
 		if not SIDEBAR_STATE.Detached and SIDEBAR_STATE.Position == "Top" then
@@ -7597,7 +9050,7 @@ function Library.CreateWindow(arg1, arg2)
 			if Window.SettingsTab and Window.SettingsTab.Button then
 				Window.SettingsTab.Button.Parent = tabList
 				dividerContainer.Parent = tabList
-				dividerContainer.Size = UDim2.new(1, 0, 0, 16)
+				dividerContainer.Size = UDim2.new(1, 0, 0, 14)
 				divider.Size = UDim2.new(0.8, 0, 0, 1)
 			end
 		end
@@ -7612,10 +9065,9 @@ function Library.CreateWindow(arg1, arg2)
 		if descLabel then descLabel.Visible = not isCollapsed end
 		if topbarDescLabel then topbarDescLabel.Visible = isCollapsed end
 
-		local isCompact = (THEME.ElementStyle == 3 or THEME.ElementStyle == 4)
-		local btnSizeList = isCompact and 30 or 38
-		local iconSizeList = isCompact and 22 or 26
-		local letterSizeList = isCompact and 16 or 18
+		local btnSizeList = 26
+		local iconSizeList = 18
+		local letterSizeList = 14
 
 		for _, tab in ipairs(Window.Tabs) do
 			local hasIcon = (tab.Icon ~= nil)
@@ -7652,7 +9104,7 @@ function Library.CreateWindow(arg1, arg2)
 	end
 
 	function ctx.UpdateSidebarWidth(newWidth)
-		ctx.CurrentSidebarWidth = math.round(math.clamp(newWidth, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH))
+		ctx.CurrentSidebarWidth = math.round(safeClamp(newWidth, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH))
 		local bound = Window._themeControls["Layout & Styles~Sidebar Width"]
 		if bound and bound.API:Save().Value ~= ctx.CurrentSidebarWidth then
 			bound.API:Set(ctx.CurrentSidebarWidth)
@@ -7930,6 +9382,7 @@ function Library.CreateWindow(arg1, arg2)
 	ctx.TrackConnection(closeBtn.Activated:Connect(function()
 		if isDestroyed then return end
 		isDestroyed = true
+		if ctx.ForceCloseRadial then ctx.ForceCloseRadial(true) end
 		if Window.IsEditMode then CAS:UnbindAction("AxiomEditSink") end
 		pcall(function() Window.ToggleEditMode(false) end)
 		Window.CloseAllPopups(false)
@@ -7944,6 +9397,7 @@ function Library.CreateWindow(arg1, arg2)
 			table.clear(Window._openPopups)
 			ctx.CleanupThemeSystem()
 			if ctx.EditBlur then pcall(function() ctx.EditBlur:Destroy() end) end
+			if ctx.RadialBlur then pcall(function() ctx.RadialBlur:Destroy() end) end
 			pcall(function() screenGui:Destroy() end)
 		end)
 	end))
@@ -7958,6 +9412,7 @@ function Library.CreateWindow(arg1, arg2)
 		ctx.TweenTheme(crossLine2, "TextMuted", "BackgroundColor3", T_FAST)
 	end))
 
+	local mobileRadialBtn = nil
 	if isMobile then
 		local mtBtn = Instance.new("ImageButton")
 		mtBtn.Size = UDim2.new(0, 40, 0, 40)
@@ -7988,7 +9443,43 @@ function Library.CreateWindow(arg1, arg2)
 		ctx.TrackConnection(mtBtn.Activated:Connect(function()
 			if not mtMoved then ctx.ToggleUI() end
 		end))
+
+		local mrBtn = Instance.new("TextButton")
+		mrBtn.Size = UDim2.new(0, 40, 0, 40)
+		mrBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+		mrBtn.Position = UDim2.new(0.5, 50, 0, 30)
+		mrBtn.AutoButtonColor = false
+		mrBtn.Text = "◎"
+		mrBtn.TextSize = 20
+		mrBtn.Visible = ctx.RadialEnabled
+		mrBtn.ZIndex = 999999
+		mrBtn.Parent = screenGui
+		ctx.ApplyTheme(mrBtn, "Sidebar", "BackgroundColor3")
+		ctx.ApplyTheme(mrBtn, "Accent", "TextColor3")
+		ctx.TrackClickGuard(mrBtn)
+		local mrC = Instance.new("UICorner")
+		mrC.CornerRadius = UDim.new(0, 10)
+		mrC.Parent = mrBtn
+		ctx.AttachStroke(mrBtn, "Always", "HUD", true)
+		mobileRadialBtn = mrBtn
+
+		local mrMoved = false
+		ctx.TrackConnection(mrBtn.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				mrMoved = false
+				local ds, sp = input.Position, mrBtn.Position
+				ctx.StartDrag(input.UserInputType, function(mi)
+					local d = mi.Position - ds
+					if d.Magnitude > 5 then mrMoved = true end
+					mrBtn.Position = UDim2.new(sp.X.Scale, math.round(sp.X.Offset + d.X), sp.Y.Scale, math.round(sp.Y.Offset + d.Y))
+				end)
+			end
+		end))
+		ctx.TrackConnection(mrBtn.Activated:Connect(function()
+			if not mrMoved and ctx.ToggleRadial then ctx.ToggleRadial() end
+		end))
 	end
+	ctx.MobileRadialBtn = mobileRadialBtn
 
 	function Window:CreateTab(tabConfig, legacyIcon, legacyIsSettings)
 		local name, icon, isSettings
@@ -8006,7 +9497,8 @@ function Library.CreateWindow(arg1, arg2)
 			Name = name,
 			IsSettings = isSettings,
 			_syncCallbacks = {},
-			_needsSync = false
+			_needsSync = false,
+			_blocks = {}
 		}
 		function tabData:_registerSync(fn)
 			table.insert(tabData._syncCallbacks, fn)
@@ -8025,10 +9517,11 @@ function Library.CreateWindow(arg1, arg2)
 		local iconAsset = parseAsset(icon)
 		local hasIcon = (iconAsset and iconAsset ~= "")
 		local isCollapsed = (ctx.CurrentSidebarWidth < 115)
+		tabData.IconAsset = iconAsset
 
 		local tabButton = Instance.new("TextButton")
 		tabButton.Name = "TabButton_" .. name
-		tabButton.Size = isCollapsed and UDim2.new(0, 36, 0, 36) or UDim2.new(1, -4, 0, 38)
+		tabButton.Size = isCollapsed and UDim2.new(0, 36, 0, 36) or UDim2.new(1, -4, 0, 26)
 		tabButton.AutoButtonColor = false
 		tabButton.Text = ""
 		tabButton.BackgroundTransparency = 1
@@ -8065,7 +9558,7 @@ function Library.CreateWindow(arg1, arg2)
 		local tabIconLabel, tabLetterLabel
 		if hasIcon then
 			tabIconLabel = Instance.new("ImageLabel")
-			tabIconLabel.Size = isCollapsed and UDim2.new(0, 30, 0, 30) or UDim2.new(0, 26, 0, 26)
+			tabIconLabel.Size = isCollapsed and UDim2.new(0, 30, 0, 30) or UDim2.new(0, 18, 0, 18)
 			tabIconLabel.BackgroundTransparency = 1
 			tabIconLabel.Image = iconAsset
 			tabIconLabel.LayoutOrder = 1
@@ -8073,9 +9566,9 @@ function Library.CreateWindow(arg1, arg2)
 			ctx.ApplyTheme(tabIconLabel, "TextMuted", "ImageColor3")
 		else
 			tabLetterLabel = Instance.new("TextLabel")
-			tabLetterLabel.Size = isCollapsed and UDim2.new(0, 30, 0, 30) or UDim2.new(0, 26, 0, 26)
+			tabLetterLabel.Size = isCollapsed and UDim2.new(0, 30, 0, 30) or UDim2.new(0, 18, 0, 18)
 			tabLetterLabel.BackgroundTransparency = 1
-			tabLetterLabel.TextSize = isCollapsed and 24 or 18
+			tabLetterLabel.TextSize = isCollapsed and 24 or 14
 			tabLetterLabel.Text = getFirstChar(name)
 			tabLetterLabel.LayoutOrder = 1
 			tabLetterLabel.Visible = isCollapsed
@@ -8088,7 +9581,7 @@ function Library.CreateWindow(arg1, arg2)
 		tabBtnTitle.AutomaticSize = Enum.AutomaticSize.X
 		tabBtnTitle.Size = UDim2.new(0, 0, 1, 0)
 		tabBtnTitle.BackgroundTransparency = 1
-		tabBtnTitle.TextSize = 13
+		tabBtnTitle.TextSize = 12
 		tabBtnTitle.TextXAlignment = Enum.TextXAlignment.Left
 		tabBtnTitle.Text = name
 		tabBtnTitle.TextTruncate = Enum.TextTruncate.AtEnd
@@ -8113,6 +9606,7 @@ function Library.CreateWindow(arg1, arg2)
 		tabData.Padding, tabData.Layout = tabBtnPadding, tabLayout
 
 		function tabData:SetTitle(newTitle)
+			tabData.Name = newTitle
 			tabBtnTitle.Text = newTitle
 			if tabLetterLabel then tabLetterLabel.Text = getFirstChar(newTitle) end
 		end
@@ -8197,7 +9691,7 @@ function Library.CreateWindow(arg1, arg2)
 			blockAnchor.Parent = originalParent
 
 			local dummyCard = Instance.new("Frame")
-			dummyCard.Size = UDim2.new(1, 0, 0, 38)
+			dummyCard.Size = UDim2.new(1, 0, 0, 24)
 			dummyCard.Visible = false
 			dummyCard.Parent = blockAnchor
 			ctx.ApplyTheme(dummyCard, "Card", "BackgroundColor3")
@@ -8209,27 +9703,32 @@ function Library.CreateWindow(arg1, arg2)
 
 			local dummyTitle = Instance.new("TextLabel")
 			dummyTitle.Size = UDim2.new(1, -40, 1, 0)
-			dummyTitle.Position = UDim2.new(0, 16, 0, 0)
+			dummyTitle.Position = UDim2.new(0, 14, 0, 0)
 			dummyTitle.BackgroundTransparency = 1
 			dummyTitle.Text = bName
-			dummyTitle.TextSize = 13
+			dummyTitle.TextSize = 12
 			dummyTitle.TextXAlignment = Enum.TextXAlignment.Left
 			dummyTitle.Parent = dummyCard
 			ctx.ApplyTheme(dummyTitle, "TextMuted", "TextColor3")
 			ctx.ApplyTheme(dummyTitle, "TextFont", "Font")
 
 			local dummyReturnBtn = Instance.new("ImageButton")
-			dummyReturnBtn.Size = UDim2.new(0, 24, 0, 24)
+			dummyReturnBtn.Size = UDim2.new(0, 22, 0, 22)
 			dummyReturnBtn.AnchorPoint = Vector2.new(1, 0.5)
-			dummyReturnBtn.Position = UDim2.new(1, -12, 0.5, 0)
+			dummyReturnBtn.Position = UDim2.new(1, -10, 0.5, 0)
 			dummyReturnBtn.BackgroundTransparency = 1
-			dummyReturnBtn.Image = "rbxassetid://10709790948"
+			dummyReturnBtn.Image = CHEVRON_DOWN_ICON_ID
 			dummyReturnBtn.Rotation = 90
 			dummyReturnBtn.Parent = dummyCard
 			ctx.ApplyTheme(dummyReturnBtn, "TextMuted", "ImageColor3")
 			ctx.TrackClickGuard(dummyReturnBtn)
 
 			local isDetached = false
+			local isInRadial = false
+			local radialScaleOverride = uiScaleValue
+			local onRadialBlockResized = nil
+			local onRadialDragStart = nil
+			local savedRadialState = nil
 
 			local blockContainer = Instance.new("Frame")
 			blockContainer.Name = bName .. "_Block"
@@ -8243,7 +9742,7 @@ function Library.CreateWindow(arg1, arg2)
 			bcC.Parent = blockContainer
 			ctx.RegisterCorner(bcC, "Element")
 			local blockStroke, blockDoubleItem = ctx.AttachStroke(blockContainer, "Block", "Element", true, function()
-				return isDetached
+				return isDetached or isInRadial
 			end)
 
 			local blockInner = Instance.new("Frame")
@@ -8255,27 +9754,76 @@ function Library.CreateWindow(arg1, arg2)
 			blockInner.Parent = blockContainer
 
 			local blockPadding = Instance.new("UIPadding")
-			blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12), UDim.new(0, 12)
+			blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 8)
 			blockPadding.Parent = blockInner
 
 			local blockLayout = Instance.new("UIListLayout")
 			blockLayout.FillDirection = Enum.FillDirection.Vertical
 			blockLayout.SortOrder = Enum.SortOrder.LayoutOrder
-			blockLayout.Padding = UDim.new(0, 6)
+			blockLayout.Padding = UDim.new(0, 4)
 			blockLayout.Parent = blockInner
 
 			local detachBtn = Instance.new("ImageButton")
-			detachBtn.Size = UDim2.new(0, 24, 0, 24)
+			detachBtn.Size = UDim2.new(0, 22, 0, 22)
 			detachBtn.AnchorPoint = Vector2.new(1, 0.5)
 			detachBtn.Position = UDim2.new(1, 0, 0.5, 0)
 			detachBtn.BackgroundTransparency = 1
-			detachBtn.Image = "rbxassetid://10709790948"
+			detachBtn.Image = CHEVRON_DOWN_ICON_ID
 			detachBtn.Rotation = -90
 			ctx.ApplyTheme(detachBtn, "Text", "ImageColor3")
 			ctx.TrackClickGuard(detachBtn)
 
+			local radialGrip = Instance.new("Frame")
+			radialGrip.Name = "RadialDragGrip"
+			radialGrip.Size = UDim2.new(0, 16, 0, 16)
+			radialGrip.AnchorPoint = Vector2.new(1, 0.5)
+			radialGrip.Position = UDim2.new(1, -2, 0.5, 0)
+			radialGrip.BackgroundTransparency = 1
+			radialGrip.Visible = false
+			radialGrip.ZIndex = 104
+			for gx = 0, 1 do
+				for gy = 0, 2 do
+					local dot = Instance.new("Frame")
+					dot.Size = UDim2.fromOffset(2, 2)
+					dot.Position = UDim2.fromOffset(4 + gx * 5, 3 + gy * 4)
+					dot.BorderSizePixel = 0
+					dot.ZIndex = 104
+					dot.Parent = radialGrip
+					ctx.ApplyTheme(dot, "TextMuted", "BackgroundColor3")
+					local dc = Instance.new("UICorner")
+					dc.CornerRadius = UDim.new(1, 0)
+					dc.Parent = dot
+				end
+			end
+
+			local radialDragTrigger = Instance.new("TextButton")
+			radialDragTrigger.Name = "RadialHeaderDrag"
+			radialDragTrigger.BackgroundTransparency = 1
+			radialDragTrigger.Text = ""
+			radialDragTrigger.AutoButtonColor = false
+			radialDragTrigger.Visible = false
+			radialDragTrigger.ZIndex = 105
+
+			ctx.TrackConnection(radialDragTrigger.InputBegan:Connect(function(input)
+				if not isInRadial or not onRadialDragStart then return end
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					ctx.MarkClickGuarded()
+					onRadialDragStart(input)
+				end
+			end))
+
 			local function syncBlockSize(force)
 				if ctx.IsZooming or not blockInner.Parent then return end
+				if isInRadial then
+					local h = math.max(30, math.round(blockInner.AbsoluteSize.Y / radialScaleOverride))
+					if blockContainer.Size.X.Scale ~= 1 or blockContainer.Size.X.Offset ~= 0 or blockContainer.Size.Y.Scale ~= 0 or blockContainer.Size.Y.Offset ~= h then
+						blockContainer.Size = UDim2.new(1, 0, 0, h)
+						if onRadialBlockResized then
+							onRadialBlockResized()
+						end
+					end
+					return
+				end
 				if not force and not isDetached and not page.Visible then
 					tabData._needsSync = true
 					return
@@ -8297,7 +9845,9 @@ function Library.CreateWindow(arg1, arg2)
 			task.defer(function() syncBlockSize(true) end)
 
 			local function syncDetachedStroke()
-				if isDetached then
+				if isInRadial then
+					blockStroke.Enabled = true
+				elseif isDetached then
 					blockStroke.Enabled = THEME.MainOutlineEnabled or (THEME.InternalOutlines == "Only Blocks" or THEME.InternalOutlines == "All")
 				else
 					blockStroke.Enabled = (THEME.InternalOutlines == "Only Blocks" or THEME.InternalOutlines == "All")
@@ -8305,7 +9855,86 @@ function Library.CreateWindow(arg1, arg2)
 				ctx.SyncDoubleOutline(blockDoubleItem)
 			end
 
+			local function setInRadialState(enable, newParent, newScale, resizeCb, dragStartCb)
+				if enable then
+					if not isInRadial then
+						savedRadialState = {
+							Parent = blockContainer.Parent,
+							Position = blockContainer.Position,
+							Size = blockContainer.Size,
+							ZIndex = blockContainer.ZIndex,
+							Active = blockContainer.Active,
+							DetachVis = detachBtn.Visible
+						}
+					end
+					isInRadial = true
+					radialScaleOverride = newScale or uiScaleValue
+					onRadialBlockResized = resizeCb
+					onRadialDragStart = dragStartCb
+					blockContainer:SetAttribute("IsInRadial", true)
+					detachBtn.Visible = false
+					radialGrip.Visible = true
+					radialDragTrigger.Visible = true
+					blockContainer.Active = true
+					blockContainer.ZIndex = (newParent and newParent.ZIndex or 50020) + 1
+					blockContainer.Position = UDim2.new(0, 0, 0, 0)
+					blockContainer.Parent = newParent
+					ctx.ApplyTheme(blockContainer, "Background", "BackgroundColor3")
+					ctx.ApplyTheme(blockContainer, "BackgroundTrans", "BackgroundTransparency")
+					if not isDetached then
+						dummyCard.Visible = true
+					end
+					syncDetachedStroke()
+					syncBlockSize(true)
+				else
+					if not isInRadial then return end
+					isInRadial = false
+					onRadialBlockResized = nil
+					onRadialDragStart = nil
+					blockContainer:SetAttribute("IsInRadial", nil)
+					radialGrip.Visible = false
+					radialDragTrigger.Visible = false
+					blockStroke.Thickness = 1
+					ctx.ApplyTheme(blockStroke, "Outlines", "Color")
+					local st = savedRadialState
+					savedRadialState = nil
+					if st then
+						detachBtn.Visible = st.DetachVis
+						blockContainer.Active = st.Active
+						blockContainer.ZIndex = st.ZIndex
+						blockContainer.Parent = st.Parent
+						blockContainer.Position = st.Position
+						blockContainer.Size = st.Size
+					else
+						detachBtn.Visible = true
+						blockContainer.Parent = blockAnchor
+						blockContainer.Position = UDim2.new(0, 0, 0, 0)
+					end
+					if isDetached then
+						ctx.ApplyTheme(blockContainer, "Background", "BackgroundColor3")
+						ctx.ApplyTheme(blockContainer, "HUDTransparency", "BackgroundTransparency")
+					else
+						dummyCard.Visible = false
+						ctx.ApplyTheme(blockContainer, "Card", "BackgroundColor3")
+						ctx.ApplyTheme(blockContainer, "CardTrans", "BackgroundTransparency")
+					end
+					syncDetachedStroke()
+					syncBlockSize(true)
+				end
+			end
+
+			table.insert(tabData._blocks, {
+				Name = bName,
+				Side = bSide,
+				Container = blockContainer,
+				Inner = blockInner,
+				Stroke = blockStroke,
+				SetInRadial = setInRadialState,
+				SyncStroke = syncDetachedStroke
+			})
+
 			local function setDetachedState(targetState, customPos)
+				if isInRadial then return end
 				if isDetached == targetState then
 					if isDetached and customPos then
 						blockContainer.Position = customPos
@@ -8350,7 +9979,7 @@ function Library.CreateWindow(arg1, arg2)
 
 			local function attachDragTrigger(trigger)
 				ctx.TrackConnection(trigger.InputBegan:Connect(function(input)
-					if not isDetached then return end
+					if not isDetached or isInRadial then return end
 					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 						ctx.MarkClickGuarded()
 						local dragStart, startPos = input.Position, blockContainer.Position
@@ -8390,22 +10019,27 @@ function Library.CreateWindow(arg1, arg2)
 			local blockOwnerInfo = {
 				OwnerPage = page,
 				IsEditor = false,
-				IsDetachedCheck = function() return isDetached end,
+				IsDetachedCheck = function() return isDetached or isInRadial end,
 				MarkDirty = function() tabData._needsSync = true end,
 				RegisterSync = function(fn) tabData:_registerSync(fn) end
 			}
 
 			if variants and type(variants) == "table" and #variants > 1 then
 				local headerWrapper = Instance.new("Frame")
-				headerWrapper.Size = UDim2.new(1, 0, 0, 26)
+				headerWrapper.Size = UDim2.new(1, 0, 0, 22)
 				headerWrapper.BackgroundTransparency = 1
 				headerWrapper.LayoutOrder = 0
 				headerWrapper.Parent = blockInner
 				attachDragTrigger(headerWrapper)
 				detachBtn.Parent = headerWrapper
+				radialGrip.Parent = headerWrapper
+				radialDragTrigger.Size = UDim2.fromOffset(22, 22)
+				radialDragTrigger.AnchorPoint = Vector2.new(1, 0.5)
+				radialDragTrigger.Position = UDim2.new(1, 0, 0.5, 0)
+				radialDragTrigger.Parent = headerWrapper
 
 				local tabsContainer = Instance.new("Frame")
-				tabsContainer.Size = UDim2.new(1, -32, 1, 0)
+				tabsContainer.Size = UDim2.new(1, -28, 1, 0)
 				tabsContainer.BackgroundTransparency = 1
 				tabsContainer.Parent = headerWrapper
 
@@ -8429,11 +10063,11 @@ function Library.CreateWindow(arg1, arg2)
 
 				local function updateVariantTabTexts()
 					if ctx.IsZooming then return end
-					if not isDetached and not page.Visible then
+					if not isDetached and not isInRadial and not page.Visible then
 						tabData._needsSync = true
 						return
 					end
-					local sc = (not isDetached and isMobile) and 0.65 or 1
+					local sc = ((not isDetached or isInRadial) and isMobile) and 0.65 or 1
 					for _, tData in ipairs(tabs) do
 						local maxW = (tData.Btn.AbsoluteSize.X / sc) - (tData.HasIcon and 24 or 8) - 14
 						local font = Enum.Font[THEME.TextFont] or Enum.Font.Gotham
@@ -8455,6 +10089,40 @@ function Library.CreateWindow(arg1, arg2)
 					tabBtn.Parent = tabsContainer
 					ctx.TrackClickGuard(tabBtn)
 					attachDragTrigger(tabBtn)
+
+					local suppressVariantClick = false
+					ctx.TrackConnection(tabBtn.InputBegan:Connect(function(input)
+						if not isInRadial or not onRadialDragStart then return end
+						if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+							local pressStart = input.Position
+							local startedDrag = false
+							suppressVariantClick = false
+							local moveConn, endConn
+							moveConn = UIS.InputChanged:Connect(function(moveInput)
+								if not startedDrag and (moveInput.UserInputType == Enum.UserInputType.MouseMovement or moveInput.UserInputType == Enum.UserInputType.Touch) then
+									if (moveInput.Position - pressStart).Magnitude > 6 then
+										startedDrag = true
+										suppressVariantClick = true
+										if moveConn then moveConn:Disconnect(); moveConn = nil end
+										if onRadialDragStart then
+											onRadialDragStart(input)
+										end
+									end
+								end
+							end)
+							endConn = UIS.InputEnded:Connect(function(endInput)
+								if endInput.UserInputType == input.UserInputType or endInput.UserInputType == Enum.UserInputType.Touch or endInput.UserInputType == Enum.UserInputType.MouseButton1 then
+									if moveConn then moveConn:Disconnect(); moveConn = nil end
+									if endConn then endConn:Disconnect(); endConn = nil end
+									if startedDrag then
+										task.defer(function()
+											suppressVariantClick = false
+										end)
+									end
+								end
+							end)
+						end
+					end))
 
 					local tbC2 = Instance.new("UICorner")
 					tbC2.Parent = tabBtn
@@ -8483,7 +10151,7 @@ function Library.CreateWindow(arg1, arg2)
 					local tIcon
 					if vIcon and vIcon ~= "" then
 						tIcon = Instance.new("ImageLabel")
-						tIcon.Size = UDim2.new(0, 16, 0, 16)
+						tIcon.Size = UDim2.new(0, 14, 0, 14)
 						tIcon.BackgroundTransparency = 1
 						tIcon.Image = vIcon
 						tIcon.Parent = tabBtn
@@ -8515,14 +10183,20 @@ function Library.CreateWindow(arg1, arg2)
 					local cLayout = Instance.new("UIListLayout")
 					cLayout.FillDirection = Enum.FillDirection.Vertical
 					cLayout.SortOrder = Enum.SortOrder.LayoutOrder
-					cLayout.Padding = UDim.new(0, 6)
+					cLayout.Padding = UDim.new(0, 4)
 					cLayout.Parent = contentFrame
 					local cPad = Instance.new("UIPadding")
-					cPad.PaddingTop = UDim.new(0, 6)
+					cPad.PaddingTop = UDim.new(0, 4)
 					cPad.Parent = contentFrame
 
 					ctx.TrackConnection(tabBtn.MouseButton1Click:Connect(function()
+						if suppressVariantClick then
+							suppressVariantClick = false
+							return
+						end
 						if activeIndex == i then return end
+						Window.CloseAllPopups(false)
+
 						local oldIdx = activeIndex
 						local oldTab = tabs[oldIdx]
 						if oldTab then
@@ -8548,20 +10222,30 @@ function Library.CreateWindow(arg1, arg2)
 							ctx.ApplyTheme(newTab.Label, "TextFont", "Font")
 						end
 						local targetFrame = contentContainers[activeIndex]
-						targetFrame.Position = UDim2.new(0, 0, 0, 6)
 						targetFrame.Visible = true
 						tabData._needsSync = true
 						tabData:_flushSync()
+						syncBlockSize(true)
+						ctx.SyncOpenPopups()
 						task.defer(function()
 							if targetFrame.Parent and targetFrame.Visible then
+								tabData._needsSync = true
 								tabData:_flushSync()
 								syncBlockSize(true)
+								if isInRadial and onRadialBlockResized then
+									onRadialBlockResized()
+								end
 								ctx.SyncOpenPopups()
 							end
 						end)
-						ctx.PlayTween(targetFrame, T_MED, { Position = UDim2.new(0, 0, 0, 0) })
-						task.defer(function() syncBlockSize(true) end)
-						ctx.SyncOpenPopups()
+						RS.Heartbeat:Once(function()
+							if targetFrame.Parent and targetFrame.Visible then
+								syncBlockSize(true)
+								if isInRadial and onRadialBlockResized then
+									onRadialBlockResized()
+								end
+							end
+						end)
 					end))
 
 					local bObj = buildElementAPI(ctx, contentFrame, vName, vIcon, bSide, name, tabData.IsSettings, blockOwnerInfo)
@@ -8571,33 +10255,20 @@ function Library.CreateWindow(arg1, arg2)
 
 				ctx.TrackConnection(tabsContainer:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateVariantTabTexts))
 				task.defer(updateVariantTabTexts)
-
-				local function updateBlockStyle(style)
-					updateVariantTabTexts()
-					local compact = (style == 3 or style == 4)
-					local p = compact and 8 or 12
-					blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, p), UDim.new(0, p), UDim.new(0, p), UDim.new(0, p)
-					blockLayout.Padding = UDim.new(0, compact and 4 or 6)
-					headerWrapper.Size = UDim2.new(1, 0, 0, compact and 22 or 26)
-					dummyCard.Size = UDim2.new(1, 0, 0, compact and 30 or 38)
-					dummyTitle.TextSize = compact and 12 or 13
-					for _, c in pairs(contentContainers) do
-						c.UIListLayout.Padding = UDim.new(0, compact and 4 or 6)
-						c.UIPadding.PaddingTop = UDim.new(0, compact and 4 or 6)
-					end
-					task.defer(function() syncBlockSize(false) end)
-				end
-				table.insert(Window._styleCallbacks, updateBlockStyle)
-				updateBlockStyle(THEME.ElementStyle)
 				return unpack(apis)
 			else
 				local header = Instance.new("Frame")
-				header.Size = UDim2.new(1, 0, 0, 20)
+				header.Size = UDim2.new(1, 0, 0, 22)
 				header.BackgroundTransparency = 1
 				header.LayoutOrder = 0
 				header.Parent = blockInner
 				attachDragTrigger(header)
 				detachBtn.Parent = header
+				radialGrip.Parent = header
+				radialDragTrigger.Size = UDim2.fromScale(1, 1)
+				radialDragTrigger.AnchorPoint = Vector2.new(0, 0)
+				radialDragTrigger.Position = UDim2.new(0, 0, 0, 0)
+				radialDragTrigger.Parent = header
 
 				local titleContainer = Instance.new("Frame")
 				titleContainer.Size = UDim2.new(1, -22, 1, 0)
@@ -8614,7 +10285,7 @@ function Library.CreateWindow(arg1, arg2)
 				local blockIconLabel
 				if bIcon and bIcon ~= "" then
 					blockIconLabel = Instance.new("ImageLabel")
-					blockIconLabel.Size = UDim2.new(0, 26, 0, 26)
+					blockIconLabel.Size = UDim2.new(0, 22, 0, 22)
 					blockIconLabel.BackgroundTransparency = 1
 					blockIconLabel.Image = bIcon
 					blockIconLabel.Parent = titleContainer
@@ -8639,23 +10310,6 @@ function Library.CreateWindow(arg1, arg2)
 				blockDivider.Parent = blockInner
 				ctx.ApplyTheme(blockDivider, "Outlines", "BackgroundColor3")
 
-				local function updateBlockStyle(style)
-					local compact = (style == 3 or style == 4)
-					local p = compact and 8 or 12
-					blockPadding.PaddingTop, blockPadding.PaddingBottom, blockPadding.PaddingLeft, blockPadding.PaddingRight = UDim.new(0, p), UDim.new(0, p), UDim.new(0, p), UDim.new(0, p)
-					blockLayout.Padding = UDim.new(0, compact and 4 or 6)
-					header.Size = UDim2.new(1, 0, 0, compact and 22 or 26)
-					dummyCard.Size = UDim2.new(1, 0, 0, compact and 30 or 38)
-					dummyTitle.TextSize = compact and 12 or 13
-					if blockIconLabel then
-						local s = compact and 22 or 26
-						blockIconLabel.Size = UDim2.new(0, s, 0, s)
-					end
-					task.defer(function() syncBlockSize(false) end)
-				end
-				table.insert(Window._styleCallbacks, updateBlockStyle)
-				updateBlockStyle(THEME.ElementStyle)
-
 				local bObj = buildElementAPI(ctx, blockInner, bName, bIcon, bSide, name, tabData.IsSettings, blockOwnerInfo)
 				function bObj:SetTitle(newTitle) blockTitle.Text = newTitle end
 				return bObj
@@ -8671,6 +10325,7 @@ function Library.CreateWindow(arg1, arg2)
 	ctx.WatermarkHolder = createWatermarkSystem(ctx, initFlags.Watermark, logoIconId)
 	createKeybindsHUD(ctx, initFlags.Keybinds)
 	createEditModeSystem(ctx)
+	createRadialMenuSystem(ctx, title, logoIconId)
 
 	ctx.OnMainOutlineChanged = function(enabled)
 		mainOutlineStroke.Enabled = enabled
@@ -8702,7 +10357,7 @@ function Library.CreateWindow(arg1, arg2)
 			local minW, minH = isMobile and 350 or 500, isMobile and 250 or 350
 			local maxW = math.max(minW, (sw / uiScaleValue) - 40)
 			local maxH = math.max(minH, (sh / uiScaleValue) - 40)
-			wrapper.Size = UDim2.new(st.WindowSize[1], math.clamp(st.WindowSize[2], minW, maxW), st.WindowSize[3], math.clamp(st.WindowSize[4], minH, maxH))
+			wrapper.Size = UDim2.new(st.WindowSize[1], safeClamp(st.WindowSize[2], minW, maxW), st.WindowSize[3], safeClamp(st.WindowSize[4], minH, maxH))
 		end
 		if type(st.WindowPos) == "table" and #st.WindowPos == 4 then
 			targetPos = UDim2.new(st.WindowPos[1], st.WindowPos[2], st.WindowPos[3], st.WindowPos[4])
@@ -8740,6 +10395,47 @@ function Library.CreateWindow(arg1, arg2)
 		return ctx.OpenKeybind
 	end
 
+	function Window:SetRadialKeybind(key)
+		local resolved = resolveKeycode(key)
+		if not resolved then return false end
+		ctx.RadialKeybind = resolved
+		local c1 = self._themeControls["Layout & Styles~Radial Menu Keybind"]
+		if c1 then c1.API:SetKeybind(resolved) end
+		
+		return true
+	end
+
+	function Window:GetRadialKeybind()
+		return ctx.RadialKeybind
+	end
+
+	function Window:SetRadialEnabled(state)
+		local target = (state == true)
+		ctx.RadialEnabled = target
+		if not target and ctx.ForceCloseRadial then
+			ctx.ForceCloseRadial(false)
+		end
+		if ctx.MobileRadialBtn then
+			ctx.MobileRadialBtn.Visible = target
+		end
+		local c1 = self._themeControls["Layout & Styles~Radial Menu"]
+		if c1 then c1.API:Set(target) end
+		
+		return true
+	end
+
+	function Window:SetRadialMenu(state)
+		return self:SetRadialEnabled(state)
+	end
+
+	function Window:IsRadialEnabled()
+		return ctx.RadialEnabled
+	end
+
+	function Window:GetRadialEnabled()
+		return ctx.RadialEnabled
+	end
+
 	local controlBindings = {
 		Accent = { "Colors~Accent Color", "Colorpicker" },
 		Background = { "Colors~Background", "Colorpicker" },
@@ -8762,11 +10458,8 @@ function Library.CreateWindow(arg1, arg2)
 		MainOutlineEnabled = { "Layout & Styles~Main GUI Outline", "Toggle" },
 		DoubleOutline = { "Layout & Styles~Double Outline", "Toggle" },
 		InternalOutlines = { "Layout & Styles~Internal Outlines", "Dropdown" },
-		ElementStyle = { "Layout & Styles~GUI Style", "Style" },
 		CloseAnimation = { "Layout & Styles~Close Animation", "Animation" },
 		OpenCloseAnimation = { "Layout & Styles~Open/Close Animation", "Toggle" },
-		AutoDropdownWidth = { "Layout & Styles~Auto Adapt Dropdowns", "Toggle" },
-		IndependentScroll = { "Layout & Styles~Independent Column Scroll", "Toggle" },
 		ShowWatermark = { "Layout & Styles~Show Watermark", "Toggle" },
 		ShowKeybindsHUD = { "Layout & Styles~Show Keybinds HUD", "Toggle" },
 		TopbarAlign = { "Layout & Styles~Topbar Elements Pos", "Dropdown" },
@@ -8783,18 +10476,13 @@ function Library.CreateWindow(arg1, arg2)
 
 	local keyAliases = {
 		Animations = "OpenCloseAnimation",
-		CloseAnimationEnabled = "OpenCloseAnimation",
-		DropdownAutoWidth = "AutoDropdownWidth",
-		AutoAdaptDropdown = "AutoDropdownWidth",
-		AutoAdaptDropdowns = "AutoDropdownWidth",
-		AutoAdaptDropdownWidth = "AutoDropdownWidth",
-		IndependentColumnScroll = "IndependentScroll",
-		SeparateColumnScroll = "IndependentScroll",
-		SplitScroll = "IndependentScroll"
+		CloseAnimationEnabled = "OpenCloseAnimation"
 	}
 
 	function Window:SetThemeOption(key, value)
 		if key == "OpenKeybind" then return self:SetOpenKeybind(value) end
+		if key == "RadialKeybind" then return self:SetRadialKeybind(value) end
+		if key == "RadialMenu" or key == "RadialEnabled" then return self:SetRadialEnabled(value == true) end
 		if key == "DropShadows" then return true end
 		if key == "DisableAnimations" or key == "DisableCloseAnimation" or key == "DisableOpenCloseAnim" or key == "NoCloseAnimation" then
 			return self:SetThemeOption("OpenCloseAnimation", not (value == true))
@@ -8826,10 +10514,6 @@ function Library.CreateWindow(arg1, arg2)
 			entry.API:SetColor(value)
 		elseif kind == "Text" then
 			entry.API:SetText(tostring(value))
-		elseif kind == "Style" then
-			local n = tonumber(value)
-			if not n or n < 1 or n > 4 then return false end
-			entry.API:Set("Style " .. tostring(math.floor(n)))
 		elseif kind == "Animation" then
 			if type(value) == "number" then
 				value = ({ "Fade Slide Down", "Fade Slide Up", "Zoom Fade", "Slide Right" })[value]
